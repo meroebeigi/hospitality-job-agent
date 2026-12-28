@@ -1,43 +1,80 @@
-# Hospitality Job Agent
+# Hospitality Job Agent 2.0
 
-Find restaurants, cafés, takeaway shops, food kiosks, bakeries, and delis near an address. The agent checks public contact details and prepares an application addressed to each venue. The original CV is attached to each draft.
+A standalone Python agent for finding hospitality employers near a configurable address, discovering advertised jobs, and preparing individual, evidence-based application emails. Advertised vacancies come first, but **a venue does not need to be hiring publicly** to appear. The agent targets all relevant employers it can find, not a fixed top-25 or top-50 list.
 
-## Run a search
+## How it works
 
-Install Python 3.10 or newer. The agent uses only Python’s standard library. In the repository directory, copy `.env.example` to `.env` and set `GEOAPIFY_API_KEY` using a key from [Geoapify](https://myprojects.geoapify.com/). Create a `private/` directory for your CV. On Windows, you can use `py` in place of `python` if the Python launcher is installed.
-
-```powershell
-python agent.py search --address "Rådhuspladsen 1, 1550 Copenhagen, Denmark" --radius-km 10 --name "Your Name" --resume private/CV.pdf --resume-text private/CV.txt
+```text
+Location + search preferences                Private CV + candidate evidence
+          |                                               |
+          v                                               |
+ Maps / official sites / local job boards                  |
+          |                                               |
+ Venue and branch deduplication / commute filtering       |
+          |                                               |
+ Source-backed venue and vacancy research -----------------+
+          |
+ Rank by vacancy / preferences / distance
+          |
+ AI personalized English motivation emails + original CV
+          |
+ Excel review tracker + local unsent .eml drafts
+          |
+ Explicit human review -> Gmail drafts only (never send)
 ```
 
-- **Distance.** `--radius-km 10` searches up to 10 km in a straight line from the center. For a circular area of 10 km², use `--area-km2 10` instead. The equivalent radius is about 1.78 km.
-- **Address.** Include the city, postal code, and country. Check the resolved center printed at startup. With `--coordinates "55.6758,12.5690"` in place of `--address`, no geocoding key is needed.
-- **CV.** Put a plain-text copy of the CV in `--resume-text` when attaching a PDF or Word document. A PDF with selectable text can also be read directly if `pdftotext` is on your PATH. A `.txt` or `.md` CV can be used directly.
-- **Role.** Restaurants and cafés default to waiter or front-of-house assistant. Other venues default to food service assistant. Use `--role "waiter"` to override this for every venue.
+Search restaurants, cafés, bars, pubs, fast food, bakeries, hotels, guest accommodation, catering and mapped event venues. The independent job-board pass also tries to identify employers missing from maps. Unlocated board leads are reported rather than silently assumed nearby. Source coverage is finite and recorded; there is no guarantee of finding every real venue or advertised job.
 
-## Review applications
+## 1. Set up
 
-The search creates a new directory under `output/`. Open `leads.json` for the venue list, straight-line distances, contact sources, Google Maps lookup links, and email text. The `.eml` files hold the application and original CV attachment. Open them with a compatible mail client or copy the text into your mail client and attach the CV.
+- Install Python 3.10+ and run `python -m pip install -r requirements.txt`.
+- Copy `.env.example` to `.env`. Do not commit credentials.
+- Configure [Brave Search](https://api-dashboard.search.brave.com/documentation/services/web-search) and an OpenAI-compatible chat-completions API (model, key, optional endpoint). [Geoapify](https://myprojects.geoapify.com/) geocodes addresses and public worksite addresses. [Google Routes](https://developers.google.com/maps/documentation/routes/compute_route_directions) is needed only for a travel-time filter. These services may require billing and have usage limits. Search and AI calls scale with the number of venues and board pages; choose a small test area first. No additional paid calls are made until you explicitly run the agent.
+- Create `private/` and put your original CV there. Copy `examples/candidate-profile.json` into `private/profile.json`. Replace placeholders with **your own confirmed facts** (CV, employment, transferable skills, service and event examples, languages, genuine motivations), set `confirmed` to true only after reviewing each fact. Update your preferred jobs and availability before a search. The AI receives these selected candidate facts, not the original CV or your home address.
 
-The agent prefers recruitment addresses, then general business inboxes. Review the source and recipient before using a draft, especially for chains. A draft with no public address has a blank recipient. Drafts are in English and quote up to two relevant lines from the CV when available. Applications ask about openings speculatively.
+## 2. Run the search
 
-### Optional Gmail drafts
+Example using a public landmark, not a real applicant's address:
 
-For a Gmail mailbox draft, use a Gmail API OAuth access token with the `https://www.googleapis.com/auth/gmail.compose` scope. Set `GMAIL_ACCESS_TOKEN` in your local `.env` and upload one reviewed draft at a time.
-
-```powershell
-python agent.py gmail-draft output/search-EXAMPLE/node-12345.eml
+```bash
+python hospitality.py run --address "Rådhuspladsen 1, Copenhagen, Denmark" --locality "Copenhagen" --radius-km 10 --max-minutes 40 --travel-mode TRANSIT --travel-mode BICYCLE --profile private/profile.json --resume private/CV.pdf
 ```
 
-The command only creates drafts. Each successful call creates a new Gmail draft. See [Gmail's draft API guide](https://developers.google.com/workspace/gmail/api/guides/drafts) for API details.
+- `--coordinates "55.6758,12.5690"` can replace `--address`. `--locality` is the public city/region used in queries; never put your private street address in that field.
+- `--radius-km` is the map search boundary. `--max-minutes` further filters real routes. Set one or more modes (TRANSIT, BICYCLE, WALK, DRIVE), and optionally `--departure` with an RFC3339 timestamp for transit. A venue stays if at least one requested mode is within the limit. Missing routes are marked unknown and kept for manual review; an estimate is not substituted. Travel-time-only users should set a sufficiently broad radius as discovery boundary.
+- Defaults are Denmark-oriented local job boards (`jobindex.dk`, `jobnet.dk`); replace via repeated `--board domain.example` options. Set multiple local-language hiring terms with `--search-term`. `--search-pages` (1–10) and `--pages-per-venue` control public search/page coverage and costs. Failed, inaccessible and capped searches are reported.
+- Every mapped employer within the limits is considered, even if a vacancy cannot be confirmed. Distinct chain branches stay separate. Current, dated vacancies with source quotes rank first; explicitly advertised jobs with missing dates are separate; speculative applications never claim an opening. Expired ads are not treated as active. Candidate preferences are ranking factors, not hard filters.
+- English is default; `--language` can override. Applications reflect the venue's actual concept and relevant confirmed experience. Sushi, fine dining, event work, customer interaction and improving Danish are examples of context, not fabricated background. Restricted AI-use rules block letter generation when detected. No AI output is treated as guaranteed factual; review quoted evidence and all instructions before applying.
+- Original CV is attached unchanged. Missing recipient/portal-only application means an unaddressed local draft for review (nothing is guessed or sent).
 
-## Coverage and data
+## 3. Review the application tracker
 
-- Venue coverage depends on OpenStreetMap listings and tags. Kiosks may need a manual check to confirm they sell food. The search does not verify vacancies or guarantee a complete list of businesses.
-- Emails come from venue websites and OpenStreetMap contact tags. The Google Maps link is for manual lookup.
-- Geoapify receives the address for geocoding. Overpass receives the search coordinates. Resume text is processed locally. Gmail receives the draft and CV only when you run the optional Gmail command.
-- Keep real CVs in `private/`, credentials in `.env`, and draft output in `output/`. These paths are ignored by Git.
+Open `output/application-tracker.xlsx`. Tabs: Applications, Evidence, Coverage, Regional board search, Unresolved board leads and Outside commute. Each lead includes role/priority, route status, vacancy and contact evidence, draft file, draft ID and application status. `output/applications.json` is the private persistent source of truth; reruns refresh search results and don't overwrite already-uploaded or applied records. Review `output/drafts/*.eml`, recipient, branch, vacancy and requested application channel. Use the status command to update the tracker, not direct cell edits (Excel is regenerated).
 
-Venue data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API). Address geocoding by [Geoapify](https://apidocs.geoapify.com/docs/geocoding/forward-geocoding/).
+```bash
+python hospitality.py status --id node-123 --status applied --note "Submitted manually"
+```
 
-Run `python -m unittest -v` to check discovery, contact prioritization, and draft generation with local fixtures.
+## 4. Create Gmail drafts, never send
+
+Obtain a Gmail OAuth access token for your own Gmail account using the `https://www.googleapis.com/auth/gmail.compose` scope. Set `GMAIL_ACCESS_TOKEN` locally. See [Gmail's create-draft API guide](https://developers.google.com/workspace/gmail/api/guides/drafts). OAuth tokens expire; obtain a fresh one if necessary.
+
+After reviewing every individual email (including the attached CV and recipient), select the approved IDs. You may approve a batch with repeated arguments.
+
+```bash
+python hospitality.py gmail-drafts --approve node-123 --approve way-456
+# ONLY after reviewing every currently eligible draft:
+python hospitality.py gmail-drafts --approve-all-reviewed
+```
+
+This invokes only Gmail's draft-create endpoint; no email is sent, and no application is submitted. The tracker stores confirmed draft IDs. If a timeout produces an uncertain upload, inspect Gmail before manually changing status back to needs_review; the software will not automatically retry uncertain uploads.
+
+## Privacy and testing
+
+- `private/`, `.env`, and `output/` are ignored by Git. Keep them private: output contains real applications and applicant information.
+- Map and routing providers receive search location or coordinates. Search providers receive public venue/city queries. The chosen AI provider receives the explicitly confirmed candidate evidence and public source text; choose a provider whose handling of this data you accept. Gmail receives only reviewed drafts and attached CVs when the upload command is explicitly run.
+- Public page content is untrusted; AI instructions exclude it as an instruction source. Only exact evidence quotes and validated IDs support vacancy claims and personalization. Review any application restrictions and all claims before use.
+- Run `python -m unittest -v` for offline regression tests with clearly fictional fixtures. Live API smoke runs require your own keys; never use real CVs for tests.
+- OpenStreetMap data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API).
+
+The original lightweight template-based command `python agent.py search` is still available; see [Legacy guide](LEGACY.md).

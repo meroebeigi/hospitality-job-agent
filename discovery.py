@@ -1,5 +1,7 @@
 """Address lookup, venue discovery, and public business contacts."""
 
+import ipaddress
+import socket
 import json
 import math
 import os
@@ -7,17 +9,22 @@ import re
 from html.parser import HTMLParser
 from urllib.error import URLError
 from urllib.parse import unquote, urlencode, urljoin, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 
 USER_AGENT = "HospitalityJobAgent/2.0 (local job search)"
 EMAIL = re.compile(r"[\w.!#$%&'*+/=?^_~-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,63}\b", re.I | re.ASCII)
 
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def request_json(url, *, service, data=None, headers=None, timeout=15):
     request = Request(url, data=data, headers={"User-Agent": USER_AGENT, **(headers or {})})
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
             return json.load(response)
     except (OSError, ValueError) as error:
         detail = getattr(error, "code", None)
@@ -64,8 +71,12 @@ def find_venues(center, radius):
     around = f'(around:{math.ceil(radius * 1000)},{center["lat"]},{center["lon"]})'
     query = (
         '[out:json][timeout:40];('
-        f'nwr["amenity"~"^(restaurant|cafe|fast_food|ice_cream)$"]{around};'
-        f'nwr["shop"~"^(kiosk|bakery|deli)$"]{around};);out center;'
+        f'nwr["amenity"~"^(restaurant|cafe|fast_food|ice_cream|bar|pub|biergarten|nightclub|food_court|events_venue|conference_centre|banquet_hall)$"]{around};'
+        f'nwr["shop"~"^(kiosk|bakery|deli|pastry|confectionery)$"]{around};'
+        f'nwr["tourism"~"^(hotel|hostel|guest_house|motel|resort)$"]{around};'
+        f'nwr["craft"="caterer"]{around};'
+        f'nwr["office"="catering"]{around};'
+        f'nwr["leisure"~"^(event_venue)$"]{around};);out center;'
     )
     url = os.environ.get("OVERPASS_URL") or "https://overpass-api.de/api/interpreter"
     data = request_json(
@@ -83,7 +94,8 @@ def find_venues(center, radius):
         lat, lon = point.get("lat"), point.get("lon")
         if kind not in ("node", "way", "relation") or type(identity) is not int:
             continue
-        if not name or tags.get("access") == "private" or not valid_point(lat, lon):
+        if (not name or tags.get("access") == "private" or not valid_point(lat, lon)
+                or any(tags.get(k) in ("yes", "permanent", "closed") for k in ("disused", "abandoned", "closed", "demolished"))):
             continue
         km = distance_km(center, lat, lon)
         if km > radius:
@@ -94,7 +106,8 @@ def find_venues(center, radius):
         )))
         map_query = urlencode({"api": 1, "query": f"{name} {address} {lat},{lon}"})
         venues.append({
-            "id": f"{kind}-{identity}", "name": name, "category": tags.get("amenity") or tags.get("shop"),
+            "id": f"{kind}-{identity}", "name": name, "category": next((tags[k] for k in ("amenity", "shop", "tourism", "craft", "office", "leisure") if k in tags), "hospitality"),
+            "lat": lat, "lon": lon, "cuisine": tags.get("cuisine"),
             "address": address, "km": km, "website": web_url(tags.get("contact:website") or tags.get("website")),
             "map": f"https://www.openstreetmap.org/{kind}/{identity}",
             "mapsSearch": f"https://www.google.com/maps/search/?{map_query}",
@@ -105,9 +118,9 @@ def find_venues(center, radius):
     for venue in sorted(venues, key=lambda venue: venue["km"]):
         key = (venue["name"].casefold(), venue["address"].casefold())
         previous = locations.get(key)
-        if venue["address"] and previous is not None and venue["km"] - previous < 0.1:
+        if previous is not None and distance_km(previous, venue["lat"], venue["lon"]) < 0.1:
             continue
-        locations[key] = venue["km"]
+        locations[key] = venue
         unique.append(venue)
     return unique
 
@@ -141,9 +154,32 @@ class ContactPage(HTMLParser):
             self.text.append(data)
 
 
+def public_url(url):
+    """Reject non-public addresses and unusual ports for untrusted website links."""
+    if not web_url(url):
+        return False
+    try:
+        parts = urlsplit(url)
+        if parts.port not in (None, 80, 443):
+            return False
+        addresses = socket.getaddrinfo(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
+        return bool(addresses) and all(ipaddress.ip_address(a[4][0]).is_global for a in addresses)
+    except (OSError, ValueError):
+        return False
+
+
+class PublicRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not public_url(newurl):
+            raise ValueError("Nonpublic website redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def get_page(url):
     try:
-        with urlopen(Request(url, headers={"User-Agent": USER_AGENT}), timeout=4.5) as response:
+        if not public_url(url):
+            return None
+        with build_opener(PublicRedirect()).open(Request(url, headers={"User-Agent": USER_AGENT}), timeout=8) as response:
             if response.headers.get_content_type() != "text/html":
                 return None
             charset = response.headers.get_content_charset() or "utf-8"

@@ -1,0 +1,25 @@
+{
+  "name": "Your name",
+  "preferred_roles": ["waiter", "event staff"],
+  "availability": ["Replace with your actual availability"],
+  "evidence": [
+    {
+      "id": "CV1",
+      "fact": "Replace with a specific hospitality responsibility supported by your CV.",
+      "source": "CV: employer, position and dates",
+      "confirmed": false
+    },
+    {
+      "id": "EX1",
+      "fact": "Replace with an actual customer service, teamwork or large-event example.",
+      "source": "Your own confirmed experience",
+      "confirmed": false
+    },
+    {
+      "id": "MOT1",
+      "fact": "Replace with a genuine reason you enjoy hospitality or want to practice Danish.",
+      "source": "Your own confirmed motivation",
+      "confirmed": false
+    }
+  ]
+}
