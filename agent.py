@@ -28,7 +28,7 @@ def load_settings():
         return
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         key, separator, value = line.strip().partition("=")
-        if separator and key in {"GEOAPIFY_API_KEY", "OVERPASS_URL", "BRAVE_SEARCH_API_KEY", "GOOGLE_ROUTES_API_KEY", "AI_API_KEY", "AI_MODEL", "AI_CHAT_URL"}:
+        if separator and key in {"GEOAPIFY_API_KEY", "OVERPASS_URL", "BRAVE_SEARCH_API_KEY", "GOOGLE_ROUTES_API_KEY", "AI_API_KEY", "AI_MODEL", "AI_CHAT_URL", "AI_EMBEDDING_MODEL", "AI_EMBEDDING_URL", "AI_EMBEDDING_API_KEY"}:
             os.environ.setdefault(key, value.strip().strip("'\""))
 
 

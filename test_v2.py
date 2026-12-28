@@ -145,7 +145,7 @@ class V2Tests(unittest.TestCase):
             cv=root/"CV.pdf";cv.write_bytes(b"fixture original CV")
             state=root/"state.json"; excel=root/"tracker.xlsx"; output=root/"emails.pdf"
             args=["run","--coordinates","55,12","--locality","Test City","--profile",str(p),
-                  "--resume",str(cv),"--state",str(state),"--excel",str(excel),"--pdf",str(output)]
+                  "--resume",str(cv),"--state",str(state),"--excel",str(excel),"--pdf",str(output),"--rag-mode","lexical"]
             with patch.dict(os.environ,{"BRAVE_SEARCH_API_KEY":"fixture","AI_API_KEY":"fixture","AI_MODEL":"fixture"}), \
                  patch("discovery.find_venues",return_value=[VENUE]),patch("research.regional_board_pages",return_value=([],[])), \
                  patch("research.research_venue",return_value=([SOURCE],[])),patch("personalize.call_ai",side_effect=[RESULT,LETTER]),redirect_stdout(io.StringIO()):
@@ -153,6 +153,12 @@ class V2Tests(unittest.TestCase):
             data=tracker.load(state)
             self.assertEqual(data["applications"][VENUE["id"]]["status"],"needs_review")
             self.assertEqual(data["applications"][VENUE["id"]]["draft_number"],1)
+            audit=data["applications"][VENUE["id"]]["rag"]
+            self.assertEqual(audit["backend"],"bm25")
+            self.assertEqual(audit["selected_candidate_ids"],["CV1"])
+            self.assertEqual(audit["selected_employer_ids"],["F1"])
+            self.assertEqual(len(audit["citations"]),2)
+            self.assertTrue((root/"rag.sqlite3").is_file())
             reader=PdfReader(output)
             text=" ".join(page.extract_text() for page in reader.pages)
             self.assertIn("Fixture Sushi",text)
@@ -164,6 +170,7 @@ class V2Tests(unittest.TestCase):
             book=load_workbook(excel)
             self.assertIn("Evidence",book.sheetnames)
             self.assertIn("Unresolved board leads",book.sheetnames)
+            self.assertIn("RAG audit",book.sheetnames)
             book.close()
             with self.assertRaises(SystemExit):
                 hospitality.cli(["gmail-drafts"])

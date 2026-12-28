@@ -23,12 +23,16 @@ Location + search preferences                Private CV + candidate evidence
           |
  Rank by vacancy / preferences / distance
           |
+ Private RAG store -> retrieve verified employer and candidate facts
+          |
  AI personalized English motivation emails
           |
  One PDF with all drafts + Excel review tracker
           |
  Human reviews, copies email and attaches original CV manually
 ```
+
+**RAG:** both agents now index current public evidence and private candidate facts, retrieve the most relevant records with BM25 or hybrid semantic embeddings, validate citations, and export a retrieval audit. See the [RAG architecture, evaluation and demo guide](RAG_ARCHITECTURE.md).
 
 Source coverage is finite and recorded. Neither agent guarantees discovery of every real-world employer or vacancy. The separate warehouse and hospitality commands share common logic and have separate default output files.
 
@@ -37,7 +41,7 @@ Source coverage is finite and recorded. Neither agent guarantees discovery of ev
 - Python 3.10+ and `python -m pip install -r requirements.txt`.
 - Copy `.env.example` to `.env`. Do not commit credentials.
 - Configure [Brave Search](https://api-dashboard.search.brave.com/documentation/services/web-search) and an OpenAI-compatible chat-completions API (model, key, optional endpoint). [Geoapify](https://myprojects.geoapify.com/) geocodes addresses and public worksite addresses. [Google Routes](https://developers.google.com/maps/documentation/routes/compute_route_directions) is needed only for a travel-time filter. These services may have billing and usage limits. Search and AI calls scale with the number of employers and public pages; choose a small test area first.
-- Create `private/` and put your original CV there. Copy `examples/candidate-profile.json` into `private/hospitality-profile.json`, or use the warehouse profile template for that agent. Replace placeholders with **your own confirmed facts** (CV, employment, transferable skills, service and event examples, languages, motivations). Set `confirmed` to true only after reviewing each fact. Update your preferred jobs and availability before a search. The AI receives selected candidate facts, not the original CV or home address.
+- Create `private/` and put your original CV there. Copy `examples/candidate-profile.json` into `private/hospitality-profile.json`, or use the warehouse profile template for that agent. Replace placeholders with **your own confirmed facts** (CV, employment, transferable skills, service and event examples, languages, motivations). Set `confirmed` to true only after reviewing each fact. Update your preferred jobs and availability before a search. The AI receives selected candidate facts, not the original CV or home address. The private RAG knowledge base supports BM25 by default and hybrid vector retrieval when `AI_EMBEDDING_MODEL` is configured.
 
 ## Hospitality search
 
@@ -58,7 +62,8 @@ python hospitality.py run --address "Rådhuspladsen 1, Copenhagen, Denmark" --lo
 ## Review and use the drafts
 
 - `output/email-drafts.pdf`: all new personalized drafts for this search, ranked, each with employer, recipient, subject, body, source notes and a CV attachment reminder. Missing recipients/uncertain channels need manual review. Copy each email into your mail app and attach the original CV yourself.
-- `output/application-tracker.xlsx`: Applications, Evidence, Job requirements, Coverage, Regional board search, Unresolved board leads and Outside commute. Includes a draft number referring to the PDF, vacancy/role/priority, route status, contact evidence and status.
+- `output/application-tracker.xlsx`: Applications, Evidence, Job requirements, Coverage, Regional board search, Unresolved board leads and Outside commute. Includes a draft number referring to the PDF, vacancy/role/priority, route status, contact evidence and status, plus RAG audit and RAG review sheets.
+- `output/rag.sqlite3`: private retrieval store, indexed chunks and vector cache; do not share. Delete to clear stored retrieval history.
 - `output/applications.json`: private persistent source of truth. Reruns refresh search results and do not overwrite records marked applied, replied, interview or closed. Previously acted-on applications are not re-exported as new drafts. Use the status command to update the tracker, not direct cell edits (Excel is regenerated):
   `python hospitality.py status --id node-123 --status applied --note "Submitted manually"`
 - Use `--pdf`, `--excel`, `--state` to choose different paths if running multiple applicant profiles or preserving separate search snapshots. Default paths are intended for one applicant per agent.
@@ -67,7 +72,7 @@ python hospitality.py run --address "Rådhuspladsen 1, Copenhagen, Denmark" --lo
 ## Privacy and testing
 
 - `private/`, `.env`, and `output/` are ignored by Git. Keep them private: output contains real application material and applicant information.
-- Map and routing providers receive search location or coordinates. The map search is limited to Danish territory, address geocoding is restricted to Denmark, and indexed search queries target Denmark in Danish and English. Search providers receive public venue/city queries. The chosen AI provider receives the explicitly confirmed candidate evidence and public source text; choose a provider whose handling of this data you accept.
+- Map and routing providers receive search location or coordinates. The map search is limited to Danish territory, address geocoding is restricted to Denmark, and indexed search queries target Denmark in Danish and English. Search providers receive public venue/city queries. The chosen AI provider receives the explicitly confirmed candidate evidence and public source text; the optional embedding provider receives text used for retrieval. Choose providers whose handling of this data you accept.
 - Public page content is untrusted; AI instructions exclude it as an instruction source. Exact evidence quotes and validated IDs support vacancy claims and personalization. Review any application restrictions and all claims before use.
 - Run `python -m unittest -v` for offline regression tests with clearly fictional fixtures. Live API runs require your own keys; never use real CVs for smoke testing.
 - OpenStreetMap data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API).

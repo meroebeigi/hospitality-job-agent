@@ -66,6 +66,23 @@ def export(path, state):
     sheet(wb, "Job requirements", ["ID","Employer","Source","Requirement","Exact quote"],
           [[a["id"],a["name"],f.get("url"),str(f.get("fact") or ""),f.get("quote")]
            for a in apps for f in a.get("research",{}).get("requirements",[])])
+    sheet(wb, "RAG audit",
+          ["Employer ID","Employer","Backend","Embedding model","Evidence type","Rank","Evidence ID","Source / URL",
+           "Evidence excerpt","BM25","Cosine","Fusion score","Cited in draft"],
+          [[a["id"],a["name"],a["rag"].get("backend"),a["rag"].get("embedding_model"),kind,h.get("rank"),h.get("id"),
+            h.get("metadata",{}).get("url") or h.get("metadata",{}).get("source"),
+            h.get("metadata",{}).get("quote") or h.get("text"),h.get("bm25"),h.get("cosine"),h.get("score"),
+            any(ref.get("id")==h.get("id") and ref.get("type")==kind for ref in a["rag"].get("citations",[]))]
+           for a in apps if isinstance(a.get("rag"),dict)
+           for kind in ("public_chunks","employer_hits","candidate_hits")
+           for h in a["rag"].get(kind,[])])
+    sheet(wb, "RAG review", ["Employer ID","Employer","Backend","Selected employer IDs","Selected candidate IDs",
+                              "Validated references","Optional AI judge","Unsupported claims"],
+          [[a["id"],a["name"],a["rag"].get("backend"),", ".join(a["rag"].get("selected_employer_ids",[])),
+            ", ".join(a["rag"].get("selected_candidate_ids",[])),len(a["rag"].get("citations",[])),
+            (a["rag"].get("judge") or {}).get("supported"),
+            " | ".join((a["rag"].get("judge") or {}).get("unsupported_claims",[]))]
+           for a in apps if isinstance(a.get("rag"),dict)])
     sheet(wb, "Coverage", ["ID","Employer","Source or search","Status","Details"],
           [[a["id"],a["name"],p.get("url") or p.get("query"),p.get("status"),p.get("reason") or str(p.get("results",""))]
            for a in apps for p in a.get("coverage",[])])

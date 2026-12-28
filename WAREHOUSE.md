@@ -1,6 +1,6 @@
 # Warehouse & Vikar Job Agent
 
-An independent sector-specific agent using the same architecture as Hospitality. It searches for local warehouses, warehouse assistants, temporary warehouse assignments, and stockroom/fulfilment roles even when the employer has not publicly advertised a vacancy.
+An independent sector-specific agent using the same [RAG architecture](RAG_ARCHITECTURE.md) as Hospitality. It searches for local warehouses, warehouse assistants, temporary warehouse assignments, and stockroom/fulfilment roles even when the employer has not publicly advertised a vacancy.
 
 ## Employer and role coverage
 
@@ -31,12 +31,13 @@ Set `--coordinates` instead of address if preferred, list default platforms with
 
 - `output/warehouse/email-drafts.pdf`: one PDF of personalized emails, in priority order, with recipient, subject, motivation body and source references. Manually copy the email and attach the original CV. No Gmail integration or automatic sending.
 - `output/warehouse/application-tracker.xlsx`: ranked employers, worksite type, distance/commute, vacancy status, job type, shifts, evidence-backed requirements (including certificates), recipient and PDF draft number. Unresolved geographic leads and coverage issues are retained.
+- `output/warehouse/rag.sqlite3`: private source and candidate retrieval index, with cached vectors when hybrid is configured.
 - `output/warehouse/applications.json`: persistent private state, independent of hospitality data.
 
 ```bash
 python warehouse.py status --id node-123 --status applied --note "Submitted manually"
 ```
 
-The AI writes specific application emails for e-commerce, merchandise/retail, distribution, or agency placements using only confirmed candidate evidence and actual employer information. It must not invent forklift certificates, physical abilities, logistics experience, ERP/scanner skills, work authorization, availability or language skills. Required qualifications are recorded for manual review rather than silently claiming eligibility. If an employer requires a portal or CV registration, the agent marks the channel for manual review rather than submitting.
+The RAG pipeline retrieves validated employer facts and the most relevant confirmed candidate evidence, with a source and rank audit. The AI writes specific application emails for e-commerce, merchandise/retail, distribution, or agency placements using only confirmed candidate evidence and actual employer information. It must not invent forklift certificates, physical abilities, logistics experience, ERP/scanner skills, work authorization, availability or language skills. Required qualifications are recorded for manual review rather than silently claiming eligibility. If an employer requires a portal or CV registration, the agent marks the channel for manual review rather than submitting.
 
 Run `python -m unittest -v` to validate both agents and their shared engine. All offline fixtures are fictional; live web, AI and route calls require your own configured credentials.

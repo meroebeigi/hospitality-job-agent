@@ -88,18 +88,21 @@ class WarehouseTests(unittest.TestCase):
                  patch("research.research_venue",return_value=([SOURCE],[])),patch("personalize.call_ai",side_effect=[RESULT,LETTER,RESULT,LETTER]), \
                  patch("research.commute",return_value={"status":"within","minutes":{"TRANSIT":12}}) as commute,redirect_stdout(io.StringIO()):
                 result=hospitality.cli(["run","--coordinates","55,12","--locality","Test City","--max-minutes","30","--travel-mode","TRANSIT",
-                                        "--profile",str(profile),"--resume",str(cv),"--state",str(state),"--excel",str(excel),"--pdf",str(pdf)],sector="warehouse")
+                                        "--profile",str(profile),"--resume",str(cv),"--state",str(state),"--excel",str(excel),"--pdf",str(pdf),"--rag-mode","lexical"],sector="warehouse")
             self.assertEqual(result,0)
             self.assertEqual(commute.call_count,1) # no route to agency office treated as worksite
             self.assertIn("jks.dk",board.call_args.args[1])
             rows=tracker.load(state)["applications"]
             self.assertEqual(rows["node-72"]["commute"]["status"],"agency_worksite_unknown")
             self.assertEqual(rows["node-71"]["draft_number"],1)
+            self.assertEqual(rows["node-71"]["rag"]["selected_employer_ids"],["F1"])
+            self.assertEqual(len(rows["node-71"]["rag"]["citations"]),2)
             text=" ".join(page.extract_text() for page in PdfReader(pdf).pages)
             self.assertIn("2 drafts",text)
             self.assertIn("Warehouse assistant application",text)
             book=load_workbook(excel)
             self.assertIn("Job requirements",book.sheetnames)
+            self.assertIn("RAG audit",book.sheetnames)
             book.close()
 
 if __name__=="__main__":

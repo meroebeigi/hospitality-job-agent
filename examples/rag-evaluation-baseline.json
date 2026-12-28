@@ -1,0 +1,248 @@
+{
+  "description": "Fictional, purpose-built retrieval fixtures. These are not real employers, candidates or vacancies. Known relevance labels evaluate retrieval, not live model quality or applicant fit.",
+  "backend": "bm25",
+  "embedding_model": null,
+  "k": 2,
+  "query_count": 8,
+  "metrics": {
+    "recall_at_k": 0.75,
+    "precision_at_k": 0.4375,
+    "mrr_at_k": 0.75
+  },
+  "cases": [
+    {
+      "name": "event-service candidate",
+      "query": "large wedding events guest arrivals table service",
+      "corpus": "candidate",
+      "expected_ids": [
+        "C1"
+      ],
+      "retrieved_ids": [
+        "C1",
+        "C6"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "reciprocal_rank": 1.0,
+      "scores": [
+        {
+          "id": "C1",
+          "bm25": 9.725245,
+          "cosine": null,
+          "rank_score": 9.7252447
+        },
+        {
+          "id": "C6",
+          "bm25": 1.015341,
+          "cosine": null,
+          "rank_score": 1.0153412
+        }
+      ]
+    },
+    {
+      "name": "warehouse candidate",
+      "query": "retail stock inventory order picking packing deliveries",
+      "corpus": "candidate",
+      "expected_ids": [
+        "C2",
+        "C5"
+      ],
+      "retrieved_ids": [
+        "C2",
+        "C5"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "scores": [
+        {
+          "id": "C2",
+          "bm25": 5.57259,
+          "cosine": null,
+          "rank_score": 5.57259
+        },
+        {
+          "id": "C5",
+          "bm25": 1.059415,
+          "cosine": null,
+          "rank_score": 1.0594155
+        }
+      ]
+    },
+    {
+      "name": "Danish language motivation",
+      "query": "practice Danish everyday conversation customer service",
+      "corpus": "candidate",
+      "expected_ids": [
+        "C6"
+      ],
+      "retrieved_ids": [
+        "C6",
+        "C2"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "reciprocal_rank": 1.0,
+      "scores": [
+        {
+          "id": "C6",
+          "bm25": 8.107014,
+          "cosine": null,
+          "rank_score": 8.1070141
+        },
+        {
+          "id": "C2",
+          "bm25": 1.015341,
+          "cosine": null,
+          "rank_score": 1.0153412
+        }
+      ]
+    },
+    {
+      "name": "sushi restaurant context",
+      "query": "Japanese sushi table service",
+      "corpus": "hospitality",
+      "expected_ids": [
+        "H1"
+      ],
+      "retrieved_ids": [
+        "H1",
+        "H2"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "reciprocal_rank": 1.0,
+      "scores": [
+        {
+          "id": "H1",
+          "bm25": 5.04107,
+          "cosine": null,
+          "rank_score": 5.0410704
+        },
+        {
+          "id": "H2",
+          "bm25": 0.0,
+          "cosine": null,
+          "rank_score": 0.0
+        }
+      ]
+    },
+    {
+      "name": "warehouse fulfilment context",
+      "query": "online orders fulfilment picking packing dispatch",
+      "corpus": "warehouse",
+      "expected_ids": [
+        "W5"
+      ],
+      "retrieved_ids": [
+        "W5",
+        "W1"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "reciprocal_rank": 1.0,
+      "scores": [
+        {
+          "id": "W5",
+          "bm25": 7.569998,
+          "cosine": null,
+          "rank_score": 7.5699981
+        },
+        {
+          "id": "W1",
+          "bm25": 0.0,
+          "cosine": null,
+          "rank_score": 0.0
+        }
+      ]
+    },
+    {
+      "name": "temporary warehouse role",
+      "query": "temporary warehouse shifts weekends staffing",
+      "corpus": "warehouse",
+      "expected_ids": [
+        "W4"
+      ],
+      "retrieved_ids": [
+        "W4",
+        "W1"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "reciprocal_rank": 1.0,
+      "scores": [
+        {
+          "id": "W4",
+          "bm25": 7.008393,
+          "cosine": null,
+          "rank_score": 7.0083932
+        },
+        {
+          "id": "W1",
+          "bm25": 0.0,
+          "cosine": null,
+          "rank_score": 0.0
+        }
+      ]
+    },
+    {
+      "name": "cross-language challenge",
+      "query": "pluk og pak af varer til netbutik",
+      "corpus": "warehouse",
+      "expected_ids": [
+        "W5"
+      ],
+      "retrieved_ids": [
+        "W1",
+        "W2"
+      ],
+      "recall_at_k": 0.0,
+      "precision_at_k": 0.0,
+      "reciprocal_rank": 0,
+      "scores": [
+        {
+          "id": "W1",
+          "bm25": 0.0,
+          "cosine": null,
+          "rank_score": 0.0
+        },
+        {
+          "id": "W2",
+          "bm25": 0.0,
+          "cosine": null,
+          "rank_score": 0.0
+        }
+      ]
+    },
+    {
+      "name": "paraphrase challenge",
+      "query": "reception for corporate gatherings and celebrations",
+      "corpus": "hospitality",
+      "expected_ids": [
+        "H5"
+      ],
+      "retrieved_ids": [
+        "H2",
+        "H1"
+      ],
+      "recall_at_k": 0.0,
+      "precision_at_k": 0.0,
+      "reciprocal_rank": 0,
+      "scores": [
+        {
+          "id": "H2",
+          "bm25": 3.080654,
+          "cosine": null,
+          "rank_score": 3.0806541
+        },
+        {
+          "id": "H1",
+          "bm25": 0.0,
+          "cosine": null,
+          "rank_score": 0.0
+        }
+      ]
+    }
+  ],
+  "note": "Small hand-labelled offline retrieval benchmark; not evidence of live hiring accuracy or generation faithfulness."
+}

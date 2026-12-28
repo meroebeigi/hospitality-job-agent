@@ -57,6 +57,11 @@ def export(path, leads, sector, checked_at, omitted=0):
             story.append(p(f"Recipient / application source: {lead['email_source']}", note))
         if (lead.get("research",{}).get("vacancy") or {}).get("url"):
             story.append(p(f"Vacancy source: {lead['research']['vacancy']['url']}", note))
+        cited_urls=list(dict.fromkeys(ref.get("metadata",{}).get("url")
+                   for ref in lead.get("rag",{}).get("citations",[])
+                   if ref.get("type")=="employer_hits" and ref.get("metadata",{}).get("url")))
+        if cited_urls:
+            story.append(p("Employer evidence used (review notes, not email text): " + "; ".join(cited_urls),note))
     def footer(canvas, doc):
         canvas.saveState()
         canvas.setFont("DraftRegular",8)

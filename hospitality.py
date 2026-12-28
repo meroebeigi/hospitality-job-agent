@@ -13,6 +13,7 @@ import discovery
 from denmark_sources import default_boards, valid_scope, SOURCES
 import personalize
 import research
+import rag
 import tracker
 
 
@@ -129,6 +130,12 @@ def run(args):
     if any(not valid_scope(b) for b in boards):
         raise ValueError("Pass public job board domains or domain/path scopes, not full URLs.")
     profile = personalize.load_profile(args.profile)
+    if not 1 <= args.rag_top_k <= 20:
+        raise ValueError("RAG top-k must be between 1 and 20.")
+    kb_path = args.rag_db or args.state.parent / "rag.sqlite3"
+    kb = rag.KnowledgeBase(kb_path,rag.configured_embedder(args.rag_mode))
+    candidate_ns = rag.index_candidate(kb,args.sector,profile)
+    print(f"RAG backend: {kb.backend} | retrieval top-k: {args.rag_top_k}",flush=True)
     if not args.resume.is_file() or args.resume.stat().st_size == 0:
         raise ValueError("The original CV is empty.")
     center = center_for(args)
@@ -160,13 +167,18 @@ def run(args):
         lead.update({"commute":travel, "checked_at": research.now(), "status":"discovered"})
         prior = state["applications"].get(venue["id"], {})
         try:
+            # Invalidate old snapshots before fetching current public information.
+            for kind in ("sources","facts"):
+                kb.replace(rag.employer_namespace(args.sector,venue["id"],kind),[])
             sources, coverage = research.research_venue(venue, key=key, boards=boards if args.per_employer_board_search else [], locality=args.locality,
                                                        pages=args.search_pages, max_pages=args.pages_per_venue,
                                                        languages=args.search_term, sector=args.sector)
             lead["coverage"] = coverage
             lead["source_urls"] = [s["url"] for s in sources]
+            sources, public_hits = rag.prioritized_sources(kb,args.sector,venue,sources,profile,args.rag_top_k)
             assessment = personalize.extract_research(venue, sources, profile, sector=args.sector)
             lead["research"] = assessment
+            rag.index_employer_facts(kb,args.sector,venue,assessment,sources)
             contacts = research.verified_contacts(venue, sources, assessment)
             lead["contacts"] = contacts
             lead["email"] = contacts[0]["email"] if contacts else None
@@ -177,7 +189,7 @@ def run(args):
                 lead["email_source"] = vacancy.get("url")
             if prior.get("status") in {"gmail_drafted", "uploading", "applied", "replied", "interview", "closed"}:
                 # A rerun refreshes discovery, never overwrites an existing application record.
-                for field in ("status", "letter", "notes"):
+                for field in ("status", "letter", "notes", "rag"):
                     if field in prior:
                         lead[field] = prior[field]
             else:
@@ -188,14 +200,22 @@ def run(args):
                     state["applications"][lead["id"]] = lead
                     tracker.save(args.state, state)
                     continue
-                letter = personalize.write_letter(venue, assessment, profile, args.language, sector=args.sector)
+                selected_research,selected_profile,audit = rag.prepare_context(
+                    kb,args.sector,venue,sources,assessment,profile,candidate_ns,args.rag_top_k,public_hits)
+                lead["rag"] = audit
+                letter = personalize.write_letter(venue,selected_research,selected_profile,args.language,sector=args.sector)
+                audit["citations"] = rag.validate_citations(letter,audit)
+                if args.rag_judge:
+                    audit["judge"] = personalize.judge_grounding(letter,selected_research,selected_profile)
+                    if not audit["judge"]["supported"]:
+                        raise ValueError("AI grounding review found unsupported claims; inspect RAG audit.")
                 lead.update({"attachment_filename":args.resume.name, "letter": letter, "status": "needs_review"})
         except (RuntimeError, ValueError, KeyError, TypeError) as error:
             lead["status"] = "needs_research_or_writing"
             lead["notes"] = str(error)
             if prior.get("status") in {"gmail_drafted", "uploading", "applied", "replied", "interview", "closed"}:
                 lead["status"] = prior["status"]
-                for k in ("letter",):
+                for k in ("letter","rag"):
                     if k in prior:
                         lead[k] = prior[k]
         found.append(lead)
@@ -206,7 +226,7 @@ def run(args):
     ordered = sorted(found, key=ranking)
     for priority, lead in enumerate(ordered, 1):
         lead["priority"] = priority
-    state["last_search"] = {"sector":args.sector, "country":"DK", "checked_at": research.now(), "radius_km": args.radius_km, "board_domains": boards,
+    state["last_search"] = {"sector":args.sector, "country":"DK", "rag_backend":kb.backend, "rag_top_k":args.rag_top_k, "checked_at": research.now(), "radius_km": args.radius_km, "board_domains": boards,
                             "mapped_count": mapped_count, "map_status":map_status, "included_count": len(found), "excluded": excluded,
                             "regional_board_coverage": board_coverage, "unresolved_board_leads": unresolved,
                             "source_note": "Coverage limited to accessible mapped venues and configured public search results."}
@@ -257,6 +277,10 @@ def cli(argv=None, sector="hospitality"):
     command.add_argument("--search-term", action="append", help="Local-language hiring terms; repeat")
     command.add_argument("--search-pages", type=int, default=1)
     command.add_argument("--pages-per-venue", type=int, default=12)
+    command.add_argument("--rag-db", type=Path, help="Private SQLite knowledge base (default beside state file)")
+    command.add_argument("--rag-mode", choices=["auto","hybrid","lexical"], default="auto")
+    command.add_argument("--rag-top-k", type=int, default=5, help="Maximum retrieved records per evidence type")
+    command.add_argument("--rag-judge", action="store_true", help="Additional AI grounding review before PDF output")
     command.add_argument("--profile", type=Path, required=True)
     command.add_argument("--resume", type=Path, required=True)
     command.add_argument("--language", default="English")
@@ -275,6 +299,28 @@ def cli(argv=None, sector="hospitality"):
             if sector in sectors:
                 print(f"{name} | {kind} | {scope} | {url}")
     list_command.set_defaults(run=list_sources)
+    inspect = subs.add_parser("rag-search", help="Inspect retrieved evidence from the private knowledge base")
+    inspect.add_argument("--rag-db",type=Path,default=Path("output/warehouse/rag.sqlite3" if sector=="warehouse" else "output/rag.sqlite3"))
+    inspect.add_argument("--rag-mode",choices=["auto","hybrid","lexical"],default="auto")
+    inspect.add_argument("--kind",choices=["sources","facts","candidate"],default="facts")
+    inspect.add_argument("--venue-id")
+    inspect.add_argument("--profile",type=Path)
+    inspect.add_argument("--query",required=True)
+    inspect.add_argument("--k",type=int,default=5)
+    def inspect_rag(args):
+        if not args.rag_db.is_file():
+            raise ValueError("Run a search to create the knowledge base first.")
+        kb=rag.KnowledgeBase(args.rag_db,rag.configured_embedder(args.rag_mode))
+        if args.kind=="candidate":
+            if not args.profile:
+                raise ValueError("Provide the original candidate profile to select its private namespace.")
+            namespace=rag.candidate_namespace(sector,personalize.load_profile(args.profile))
+        else:
+            if not args.venue_id:
+                raise ValueError("Provide an employer ID from the tracker.")
+            namespace=rag.employer_namespace(sector,args.venue_id,args.kind)
+        print(json.dumps({"backend":kb.backend,"results":kb.retrieve(namespace,args.query,args.k)},ensure_ascii=False,indent=2))
+    inspect.set_defaults(run=inspect_rag)
     args = parser.parse_args(argv)
     try:
         agent.load_settings()

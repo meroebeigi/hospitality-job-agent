@@ -1,0 +1,142 @@
+{
+  "description": "Fictional, purpose-built retrieval fixtures. These are not real employers, candidates or vacancies. Known relevance labels evaluate retrieval, not live model quality or applicant fit.",
+  "corpora": {
+    "candidate": [
+      {
+        "id": "C1",
+        "text": "Coordinated guest arrivals, table service and teamwork during busy wedding banquets and large events."
+      },
+      {
+        "id": "C2",
+        "text": "Organized retail stock, picked and packed customer orders, checked inventory and prepared deliveries."
+      },
+      {
+        "id": "C3",
+        "text": "Built Python scripts for computational fluid dynamics and analyzed numerical heat-transfer models."
+      },
+      {
+        "id": "C4",
+        "text": "Welcomed restaurant guests and explained the menu while working as a server."
+      },
+      {
+        "id": "C5",
+        "text": "Checked incoming shipments against stock records and reported damaged products accurately."
+      },
+      {
+        "id": "C6",
+        "text": "Motivated to practice Danish through everyday conversation and learn new customer-service routines."
+      }
+    ],
+    "hospitality": [
+      {
+        "id": "H1",
+        "text": "We serve Japanese sushi and sashimi with attentive à la carte table service."
+      },
+      {
+        "id": "H5",
+        "text": "Our banquet hall hosts conferences, weddings and large group events for business customers."
+      },
+      {
+        "id": "H3",
+        "text": "Our cookie policy describes browser preferences and website analytics."
+      },
+      {
+        "id": "H4",
+        "text": "Our current barista opening involves welcoming café guests and preparing coffee drinks."
+      },
+      {
+        "id": "H2",
+        "text": "The reception desk closes during maintenance at the corporate office."
+      }
+    ],
+    "warehouse": [
+      {
+        "id": "W5",
+        "text": "Our e-commerce fulfilment centre processes online orders: picking, packing and dispatch."
+      },
+      {
+        "id": "W2",
+        "text": "The distribution facility receives stock, checks inventory and reports discrepancies."
+      },
+      {
+        "id": "W3",
+        "text": "Our corporate privacy notice explains website tracking and external links."
+      },
+      {
+        "id": "W4",
+        "text": "The staffing agency advertises temporary warehouse shifts on evenings and weekends."
+      },
+      {
+        "id": "W1",
+        "text": "Front office administration requests general visitor registration."
+      }
+    ]
+  },
+  "queries": [
+    {
+      "name": "event-service candidate",
+      "corpus": "candidate",
+      "query": "large wedding events guest arrivals table service",
+      "relevant": [
+        "C1"
+      ]
+    },
+    {
+      "name": "warehouse candidate",
+      "corpus": "candidate",
+      "query": "retail stock inventory order picking packing deliveries",
+      "relevant": [
+        "C2",
+        "C5"
+      ]
+    },
+    {
+      "name": "Danish language motivation",
+      "corpus": "candidate",
+      "query": "practice Danish everyday conversation customer service",
+      "relevant": [
+        "C6"
+      ]
+    },
+    {
+      "name": "sushi restaurant context",
+      "corpus": "hospitality",
+      "query": "Japanese sushi table service",
+      "relevant": [
+        "H1"
+      ]
+    },
+    {
+      "name": "warehouse fulfilment context",
+      "corpus": "warehouse",
+      "query": "online orders fulfilment picking packing dispatch",
+      "relevant": [
+        "W5"
+      ]
+    },
+    {
+      "name": "temporary warehouse role",
+      "corpus": "warehouse",
+      "query": "temporary warehouse shifts weekends staffing",
+      "relevant": [
+        "W4"
+      ]
+    },
+    {
+      "name": "cross-language challenge",
+      "corpus": "warehouse",
+      "query": "pluk og pak af varer til netbutik",
+      "relevant": [
+        "W5"
+      ]
+    },
+    {
+      "name": "paraphrase challenge",
+      "corpus": "hospitality",
+      "query": "reception for corporate gatherings and celebrations",
+      "relevant": [
+        "H5"
+      ]
+    }
+  ]
+}
