@@ -13,7 +13,7 @@ An independent sector-specific agent using the same architecture as Hospitality.
 
 Named map warehouse buildings, logistics sites, large retailers and recruitment agencies are discovery candidates. A retail store or corporate office is not proof of a warehouse; the research layer assesses relevance based on public evidence. An independent regional public web search helps find online shop/distribution sites missing from maps. Unadvertised companies may receive a speculative email draft.
 
-For Denmark, the default search covers Jobindex, Jobnet and official staffing sources including [JKS warehouse work](https://www.jks.dk/lagerarbejde), [Moment](https://www.moment.dk/vikar-hos-moment), [Randstad](https://www.randstad.dk/jobs/) and [Temply](https://www.temply.com/da/available-jobs). These are discovery sources, not a guarantee of open jobs. Search both Danish and English terms including lager, lagermedarbejder, lagerassistent, pluk og pak, vikar, warehouse assistant, stockroom, logistics and fulfilment.
+The job agent is Denmark-specific, with **28 applicable public job-platform routes** from the [Danish registry](DENMARK_SOURCES.md), including Jobnet, Jobindex, Workindenmark, EURES, Indeed Denmark, Jooble, public LinkedIn Jobs and other national platforms, alongside staffing sources JKS, Moment, Randstad, Temply, FLAIR, VKAREN, Temp-Team, Actief Hartmanns, Norstaff, JobTeam and BECH Personale. Every applicable route is searched using Danish and English queries. These are discovery sources, not a guarantee of open or accessible jobs. Search terminology includes lager, lagermedarbejder, lagerassistent, pluk og pak, vikar, warehouse assistant, stockroom, logistics and fulfilment. The map search and address geocoding are restricted to Denmark.
 
 Each advertised placement must be tied to the actual worksite to confirm commute. An agency's office does not establish a client's work address. If an ad gives only a city/region, unresolved leads are reported separately; clearly local ads may be drafted with worksite/commute unconfirmed. Never claim that these are within the commute threshold.
 
@@ -25,7 +25,7 @@ Follow the [shared setup](README.md#setup). Copy `examples/warehouse-candidate-p
 python warehouse.py run --address "Rådhuspladsen 1, Copenhagen, Denmark" --locality "Copenhagen" --radius-km 15 --max-minutes 45 --travel-mode TRANSIT --travel-mode BICYCLE --profile private/warehouse-profile.json --resume private/CV.pdf
 ```
 
-Set `--coordinates` instead of address if preferred, override board domains with repeated `--board`, and adjust radius, commute, search language terms and application language as in the hospitality agent.
+Set `--coordinates` instead of address if preferred, list default platforms with `python warehouse.py sources`, override board domains with repeated `--board`, and adjust radius, commute, search language terms and application language as in the hospitality agent.
 
 ## Output
 

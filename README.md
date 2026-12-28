@@ -1,4 +1,4 @@
-# Nearby Job Agents
+# Denmark Nearby Job Agents
 
 Two independently runnable standalone Python agents sharing the same discovery, AI research, matching, PDF and Excel engine.
 
@@ -7,7 +7,7 @@ Two independently runnable standalone Python agents sharing the same discovery, 
 | Hospitality | Restaurants, cafés, bars, bakeries, hotels, catering, event venues | `python hospitality.py` |
 | Warehouse & vikar | Webshop fulfilment, logistics/distribution, warehouses, retail stockrooms and temporary staffing | `python warehouse.py` ([warehouse guide](WAREHOUSE.md)) |
 
-Both search all relevant employers found in a configurable geographic area. Advertised vacancies are prioritized; speculative inquiries are allowed. The output is **one PDF per search with all personalized application emails** (recipient, subject, body, CV reminder) and an Excel tracker. There is no Gmail integration, messaging API, or automatic sending. The user manually reviews and sends each application.
+Both search all relevant employers found in a configurable geographic area **within Denmark**. Advertised vacancies are prioritized; speculative inquiries are allowed. The output is **one PDF per search with all personalized application emails** (recipient, subject, body, CV reminder) and an Excel tracker. There is no Gmail integration, messaging API, or automatic sending. The user manually reviews and sends each application.
 
 ## Architecture
 
@@ -50,7 +50,7 @@ python hospitality.py run --address "Rådhuspladsen 1, Copenhagen, Denmark" --lo
 - `--coordinates "55.6758,12.5690"` can replace `--address`. `--locality` is the public city/region used in queries; never put your private street address in that field.
 - `--radius-km` is the map search boundary (straight-line distance). `--max-minutes` further filters real routes. Set one or more modes (TRANSIT, BICYCLE, WALK, DRIVE), and optionally `--departure` with an RFC3339 timestamp for transit. A venue stays if at least one requested mode is within the limit. Missing routes are marked unknown and kept for manual review; an estimate is not substituted. Travel-time-only users should set a sufficiently broad radius as discovery boundary.
 - Search restaurants, cafés, bars, pubs, fast food, bakeries, hotels, guest accommodation, catering and mapped event venues. The independent job-board pass tries to identify employers missing from maps. Unlocated board leads are reported rather than silently assumed nearby.
-- Denmark-oriented job boards default to `jobindex.dk` and `jobnet.dk`; override with repeated `--board domain.example` flags. Set local-language hiring terms with repeated `--search-term`. `--search-pages` (1–10) and `--pages-per-venue` control public search/page coverage and costs. Failed, inaccessible and capped searches are reported.
+- The default [Danish platform registry](DENMARK_SOURCES.md) contains 33 public routes: 30 for hospitality and 28 for warehouse. Each applicable platform is searched in both Danish and English. Run `python hospitality.py sources` to see the list, or override it with repeated `--board domain.example` flags. `--per-employer-board-search` repeats all platform searches for individual employers and can increase costs substantially. Set local-language hiring terms with repeated `--search-term`. `--search-pages` (1–10) and `--pages-per-venue` control public search/page coverage and costs. Failed, inaccessible, empty and potentially capped searches are reported per platform and language in Excel.
 - Every mapped employer within limits is considered, even if a vacancy cannot be confirmed. Distinct chain branches stay separate. Current, dated vacancies with source quotes rank first; explicitly advertised jobs with missing dates are separate; speculative applications never claim an opening. Expired ads are not treated as active. Candidate preferences are ranking factors, not hard filters.
 - English is default; `--language` can override. Applications reflect the venue's actual concept and relevant confirmed experience. Sushi, fine dining, event work, customer interaction and improving Danish are examples of context, not fabricated background. Restricted AI-use rules block letter generation when detected. No AI output is treated as guaranteed factual; review quoted evidence and all instructions.
 - Missing recipient or portal-only application is clearly flagged, not guessed. The original CV remains local and unchanged; the PDF reminds you to attach it manually.
@@ -67,7 +67,7 @@ python hospitality.py run --address "Rådhuspladsen 1, Copenhagen, Denmark" --lo
 ## Privacy and testing
 
 - `private/`, `.env`, and `output/` are ignored by Git. Keep them private: output contains real application material and applicant information.
-- Map and routing providers receive search location or coordinates. Search providers receive public venue/city queries. The chosen AI provider receives the explicitly confirmed candidate evidence and public source text; choose a provider whose handling of this data you accept.
+- Map and routing providers receive search location or coordinates. The map search is limited to Danish territory, address geocoding is restricted to Denmark, and indexed search queries target Denmark in Danish and English. Search providers receive public venue/city queries. The chosen AI provider receives the explicitly confirmed candidate evidence and public source text; choose a provider whose handling of this data you accept.
 - Public page content is untrusted; AI instructions exclude it as an instruction source. Exact evidence quotes and validated IDs support vacancy claims and personalization. Review any application restrictions and all claims before use.
 - Run `python -m unittest -v` for offline regression tests with clearly fictional fixtures. Live API runs require your own keys; never use real CVs for smoke testing.
 - OpenStreetMap data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API).

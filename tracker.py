@@ -70,9 +70,15 @@ def export(path, state):
           [[a["id"],a["name"],p.get("url") or p.get("query"),p.get("status"),p.get("reason") or str(p.get("results",""))]
            for a in apps for p in a.get("coverage",[])])
     latest = state.get("last_search", {})
-    sheet(wb, "Regional board search", ["Source or query", "Status", "Details"],
-          [["OpenStreetMap / Overpass", latest.get("map_status",{}).get("status"), latest.get("map_status",{}).get("reason") or str(latest.get("map_status",{}).get("results",""))]] +
-          [[p.get("query") or p.get("url"), p.get("status"), p.get("reason") or str(p.get("results", ""))]
+    sheet(wb, "Regional board search",
+          ["Platform", "Language", "Query or URL", "Status", "Index results",
+           "Accessible", "Unavailable", "Duplicates", "Possibly capped", "Details"],
+          [["OpenStreetMap / Overpass", "", "", latest.get("map_status",{}).get("status"),
+            latest.get("map_status",{}).get("results"), None, None, None, None,
+            latest.get("map_status",{}).get("reason")]] +
+          [[p.get("platform"), p.get("language"), p.get("query") or p.get("url"),
+            p.get("status"), p.get("results"), p.get("accessible"), p.get("unavailable"),
+            p.get("duplicates"), p.get("possibly_capped"), p.get("reason")]
            for p in latest.get("regional_board_coverage", [])])
     sheet(wb, "Unresolved board leads", ["Employer", "Public workplace address", "Source", "Reason"],
           [[p.get("name"), p.get("address"), p.get("board_url"), p.get("reason")]

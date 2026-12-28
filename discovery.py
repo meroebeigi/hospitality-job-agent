@@ -31,13 +31,18 @@ def request_json(url, *, service, data=None, headers=None, timeout=15):
         raise RuntimeError(f"{service} request failed" + (f" (HTTP {detail})." if detail else ".")) from error
 
 
-def geocode(address, key):
-    query = urlencode({"text": address, "apiKey": key, "format": "json", "limit": 1})
+def geocode(address, key, country=None):
+    params = {"text": address, "apiKey": key, "format": "json", "limit": 1}
+    if country:
+        params["filter"] = "countrycode:" + country.lower()
+    query = urlencode(params)
     data = request_json(f"https://api.geoapify.com/v1/geocode/search?{query}", service="Geocoding")
     results = data.get("results") or []
     if not results or not valid_point(results[0].get("lat"), results[0].get("lon")):
         raise ValueError("Address not found. Include city, postal code, and country.")
-    return {key: results[0].get(key) for key in ("lat", "lon")} | {"label": results[0].get("formatted")}
+    if country and (results[0].get("country_code") or "").lower() != country.lower():
+        raise ValueError("Geocoding did not confirm an address in Denmark.")
+    return {key: results[0].get(key) for key in ("lat", "lon")} | {"label": results[0].get("formatted"), "country_code": results[0].get("country_code")}
 
 
 def valid_point(lat, lon):
@@ -67,7 +72,7 @@ def web_url(value, base=""):
     return None
 
 
-def find_venues(center, radius, sector="hospitality"):
+def find_venues(center, radius, sector="hospitality", country=None):
     around = f'(around:{math.ceil(radius * 1000)},{center["lat"]},{center["lon"]})'
     query = (
         '[out:json][timeout:40];('
@@ -89,6 +94,12 @@ def find_venues(center, radius, sector="hospitality"):
         )
     elif sector != "hospitality":
         raise ValueError("Unknown discovery sector.")
+    if country:
+        if country.upper() != "DK":
+            raise ValueError("Only Denmark is supported by this country filter.")
+        # Restrict to Danish territory even when the radius crosses a national border.
+        query = query.replace("[timeout:40];(", '[timeout:40];area["ISO3166-1"="DK"][admin_level=2]->.dk;(')
+        query = query.replace(around, around + "(area.dk)")
     url = os.environ.get("OVERPASS_URL") or "https://overpass-api.de/api/interpreter"
     data = request_json(
         url, service="Overpass venue search", data=urlencode({"data": query}).encode(),
@@ -107,6 +118,8 @@ def find_venues(center, radius, sector="hospitality"):
             continue
         if (not name or tags.get("access") == "private" or not valid_point(lat, lon)
                 or any(tags.get(k) in ("yes", "permanent", "closed") for k in ("disused", "abandoned", "closed", "demolished"))):
+            continue
+        if country and tags.get("addr:country") and tags["addr:country"].upper() != country.upper():
             continue
         km = distance_km(center, lat, lon)
         if km > radius:

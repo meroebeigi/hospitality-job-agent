@@ -7,6 +7,7 @@ import re
 from urllib.parse import urlencode, urlsplit
 
 from discovery import EMAIL, email_priority, get_page, request_json, web_url
+from denmark_sources import role_terms, scope_matches, source_name, locality_aliases
 
 PAGE_LINK = re.compile(r"contact|kontakt|career|karriere|job|vacanc|ledige|ansøg|about|om-os|menu|event|selskab|catering|restaurant|warehouse|lager|logistik|logistics|fulfil|distribution|vikar|recruit", re.I)
 
@@ -15,19 +16,19 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def search_web(query, key, pages=1):
+def search_web(query, key, pages=1, lang="da"):
     """Brave Search discovers URLs; snippets alone are never evidence of hiring."""
     results = []
     for offset in range(pages):
         url = "https://api.search.brave.com/res/v1/web/search?" + urlencode(
-            {"q": query, "count": 20, "offset": offset}
+            {"q": query, "count": 20, "offset": offset, "country": "DK", "search_lang": lang}
         )
         payload = request_json(url, service="Web search",
                                headers={"X-Subscription-Token": key, "Accept": "application/json"})
         rows = payload.get("web", {}).get("results", [])
         results.extend({"url": row["url"], "title": row.get("title", "")}
                        for row in rows if web_url(row.get("url")))
-        if len(rows) < 20 or not payload.get("query", {}).get("more_results_available", True):
+        if not rows or not payload.get("query", {}).get("more_results_available", len(rows) == 20):
             break
     return results
 
@@ -69,6 +70,19 @@ def commute(center, venue, modes, cap, key, departure=None):
             "checked_at": now() if modes else None, "departure": departure}
 
 
+def public_job_url(url):
+    host = (urlsplit(url).hostname or "").casefold()
+    if host == "linkedin.com" or host.endswith(".linkedin.com"):
+        return scope_matches(url, "linkedin.com/jobs")
+    return not any(host == d or host.endswith("." + d) for d in
+                   ("facebook.com", "instagram.com", "tiktok.com", "x.com", "twitter.com", "reddit.com"))
+
+
+def place_terms(locality):
+    terms = locality_aliases(locality)
+    return "(" + " OR ".join(f'"{term}"' for term in terms) + ")" if len(terms) > 1 else f'"{locality}"'
+
+
 def clean_text(page):
     return " ".join(" ".join(page.text).split())[:16000]
 
@@ -79,11 +93,11 @@ def research_venue(venue, *, key, boards, locality, pages=1, max_pages=12, langu
     visited = set()
     home = venue.get("website")
     def add(url, kind):
-        if not url or url in visited or len(visited) >= max_pages:
+        if not url or url in visited or len(visited) >= max_pages or not public_job_url(url):
             return None
         visited.add(url)
         result = get_page(url)
-        if not result:
+        if not result or not public_job_url(result[0]):
             problems.append({"url": url, "reason": "page unavailable or unsupported"})
             return None
         final_url, page = result
@@ -92,6 +106,9 @@ def research_venue(venue, *, key, boards, locality, pages=1, max_pages=12, langu
         sources.append(source)
         return final_url, page
 
+    discovered = venue.get("discovery_sources", [])
+    for source in discovered[:2]:
+        add(source["url"], source.get("kind", "job_board"))
     if venue.get("board_url"):
         add(venue["board_url"], venue.get("source_kind", "job_board"))
     if home:
@@ -105,19 +122,24 @@ def research_venue(venue, *, key, boards, locality, pages=1, max_pages=12, langu
                         and PAGE_LINK.search(urlsplit(url).path) and url not in links):
                     links.append(url)
 
+    for source in discovered[2:max(2, max_pages//2)]:
+        add(source["url"], source.get("kind","job_board"))
     # Query uses venue and public locality, never applicant address/profile.
     place = venue.get("address") or locality
     query = f'"{venue["name"]}" {place}'
-    for domain in [None, *boards]:
-        defaults = ["lager", "lagermedarbejder", "pluk og pak", "vikar", "warehouse", "fulfilment", "stockroom"] if sector == "warehouse" else ["job", "career", "ledige stillinger"]
-        terms = "(" + " OR ".join(f'"{t}"' for t in (languages or defaults)) + ")"
-        q = f'{query} {terms} site:{domain}' if domain else f'{query} official website contact'
+    # Regional search already covers every configured board; only the optional
+    # exhaustive mode repeats each platform search for every named employer.
+    queries = [(None, "da", f'{query} hjemmeside kontakt'), (None, "en", f'{query} official website contact')]
+    for lang in ("da", "en"):
+        terms = "(" + " OR ".join(f'"{t}"' for t in (languages or role_terms(sector,lang))) + ")"
+        queries.append((None,lang,f"{query} {terms}"))
+        queries.extend((scope,lang,f"{query} {terms} site:{scope}") for scope in boards)
+    for domain, lang, q in queries:
         try:
-            rows = search_web(q, key, pages)
+            rows = search_web(q, key, pages, lang=lang)
             for item in rows:
                 url = item["url"]
-                host = (urlsplit(url).hostname or "").casefold()
-                if domain and not (host == domain or host.endswith("." + domain)):
+                if not public_job_url(url) or (domain and not scope_matches(url, domain)):
                     continue
                 candidates.append((url, "job_board" if domain else "search_candidate"))
             problems.append({"query": q, "status": "searched", "results": len(rows)})
@@ -169,38 +191,48 @@ def regional_board_pages(locality, boards, key, pages, terms, sector="hospitalit
     """Independent board coverage can identify an employer missing from the map."""
     sources, coverage, seen = [], [], set()
     for domain in boards:
-        defaults = ["lager", "lagermedarbejder", "lagerassistent", "pluk og pak", "vikar", "warehouse assistant", "fulfilment", "stockroom"] if sector == "warehouse" else ["restaurant", "hotel", "catering", "tjener", "job"]
-        keywords = "(" + " OR ".join(f'"{t}"' for t in (terms or defaults)) + ")"
-        q = f"site:{domain} {locality} {keywords}"
-        try:
-            rows = search_web(q, key, pages)
-        except RuntimeError as error:
-            coverage.append({"query": q, "status": "failed", "reason": str(error)})
-            continue
-        coverage.append({"query": q, "status": "searched", "results": len(rows)})
-        for row in rows:
-            url = row["url"]
-            host = (urlsplit(url).hostname or "").casefold()
-            if url in seen or not (host == domain or host.endswith("." + domain)):
+        for lang in ("da", "en"):
+            keywords = "(" + " OR ".join(f'"{t}"' for t in (terms or role_terms(sector,lang))) + ")"
+            q = f"site:{domain} {place_terms(locality)} {keywords}"
+            try:
+                rows = search_web(q, key, pages, lang=lang)
+            except RuntimeError as error:
+                coverage.append({"query": q, "platform":source_name(domain), "language":lang,
+                                 "status": "failed", "reason": str(error)})
                 continue
-            seen.add(url)
-            result = get_page(url)
-            if result:
-                final_url, page = result
-                sources.append({"id": f"B{len(sources)+1}", "url": final_url,
-                                "kind": "job_board", "text": clean_text(page), "checked_at": now()})
-            else:
-                coverage.append({"url": url, "status": "unavailable"})
+            entry = {"query":q, "platform":source_name(domain), "language":lang,
+                     "status":"searched" if rows else "no_index_results", "results":len(rows),
+                     "accessible":0, "unavailable":0, "duplicates":0,
+                     "possibly_capped":len(rows) >= pages*20}
+            coverage.append(entry)
+            for row in rows:
+                url = row["url"]
+                if not public_job_url(url) or not scope_matches(url, domain):
+                    continue
+                if url in seen:
+                    entry["duplicates"] += 1
+                    continue
+                seen.add(url)
+                result = get_page(url)
+                if result and public_job_url(result[0]):
+                    final_url, page = result
+                    entry["accessible"] += 1
+                    sources.append({"id":f"B{len(sources)+1}", "url":final_url,
+                                    "kind":"job_board", "platform":source_name(domain),
+                                    "text":clean_text(page), "checked_at":now()})
+                else:
+                    entry["unavailable"] += 1
+                    coverage.append({"url":url,"platform":source_name(domain),"language":lang,"status":"unavailable"})
     if sector == "warehouse":
         # Independent employer-site search also covers online retailers and distribution
         # operations that may lack a map listing or an advertised vacancy.
         q = f'{locality} ("lager" OR "webshop lager" OR "distributionscenter" OR "warehouse" OR "fulfilment")'
         try:
-            rows = search_web(q,key,pages)
+            rows = search_web(q,key,pages,lang="da")
             coverage.append({"query":q,"status":"searched","results":len(rows)})
             for row in rows:
                 url = row["url"]
-                if url in seen:
+                if url in seen or not public_job_url(url):
                     continue
                 seen.add(url)
                 result = get_page(url)

@@ -10,6 +10,7 @@ from pathlib import Path
 import agent
 import pdf_drafts
 import discovery
+from denmark_sources import default_boards, valid_scope, SOURCES
 import personalize
 import research
 import tracker
@@ -36,7 +37,7 @@ def center_for(args):
     key = os.environ.get("GEOAPIFY_API_KEY")
     if not key:
         raise ValueError("Set GEOAPIFY_API_KEY for address lookup.")
-    return discovery.geocode(args.address, key)
+    return discovery.geocode(args.address, key, country="DK")
 
 
 def merge_regional_boards(venues, center, args, key, boards):
@@ -46,6 +47,11 @@ def merge_regional_boards(venues, center, args, key, boards):
     geo_key = os.environ.get("GEOAPIFY_API_KEY")
     def norm(text):
         return " ".join(re.findall(r"\w+", (text or "").casefold()))
+    def add_source(venue, item):
+        sources = venue.setdefault("discovery_sources", [])
+        record = {"url":item["board_url"], "kind":item.get("source_kind","job_board")}
+        if record not in sources:
+            sources.append(record)
     for source in sources:
         try:
             candidates = personalize.extract_board_employers(source, args.locality, sector=args.sector)
@@ -58,20 +64,24 @@ def merge_regional_boards(venues, center, args, key, boards):
             if item.get("address"):
                 direct = [v for v in exact if norm(v.get("address")) == norm(item["address"])]
                 if len(direct) == 1:
-                    direct[0]["board_url"] = item["board_url"]
-                    direct[0]["source_kind"] = item.get("source_kind","job_board")
+                    add_source(direct[0],item)
                     continue
             if not (item.get("address") and geo_key):
                 unresolved.append(item | {"reason":"No verified worksite coordinates; manual review."})
                 if args.sector == "warehouse" and item.get("locality_quote") and item.get("source_kind") == "job_board":
-                    ident = "regional-" + hashlib.sha256((norm(item["name"])+"|"+item["board_url"]).encode()).hexdigest()[:16]
-                    if not any(v["id"] == ident for v in venues):
-                        venues.append(item | {"id":ident,"km":None,"website":None,
-                                              "map":item["board_url"],"mappedEmails":"",
-                                              "worksite_type":"regional_placement"})
+                    ident = "regional-" + hashlib.sha256((norm(item["name"])+"|"+norm(args.locality)).encode()).hexdigest()[:16]
+                    old = next((v for v in venues if v["id"] == ident),None)
+                    if old:
+                        add_source(old,item)
+                    else:
+                        new = item | {"id":ident,"km":None,"website":None,
+                                      "map":item["board_url"],"mappedEmails":"",
+                                      "worksite_type":"regional_placement"}
+                        add_source(new,item)
+                        venues.append(new)
                 continue
             try:
-                point = discovery.geocode(item["address"], geo_key)
+                point = discovery.geocode(item["address"], geo_key, country="DK")
                 label = norm(point.get("label"))
                 # Require street-number and meaningful address-token overlap; geocode
                 # city/region alone is not adequate to establish a worksite.
@@ -85,10 +95,9 @@ def merge_regional_boards(venues, center, args, key, boards):
                 continue
             if km > args.radius_km:
                 continue
-            nearby = [v for v in exact if discovery.distance_km(point, v["lat"], v["lon"]) < 0.2]
+            nearby = [v for v in exact if v.get("lat") is not None and v.get("lon") is not None and discovery.distance_km(point, v["lat"], v["lon"]) < 0.2]
             if len(nearby) == 1:
-                nearby[0]["board_url"] = item["board_url"]
-                nearby[0]["source_kind"] = item.get("source_kind","job_board")
+                add_source(nearby[0],item)
                 continue
             ident = "board-" + hashlib.sha256((norm(item["name"]) + "|" + norm(item["address"])).encode()).hexdigest()[:16]
             if any(v["id"] == ident for v in venues):
@@ -116,15 +125,15 @@ def run(args):
         raise ValueError("Set GOOGLE_ROUTES_API_KEY and a positive commute limit.")
     if args.travel_mode and args.max_minutes is None:
         raise ValueError("Specify --max-minutes with --travel-mode.")
-    boards = args.board or (["jobindex.dk", "jobnet.dk", "jks.dk", "moment.dk", "randstad.dk", "temply.com"] if args.sector == "warehouse" else ["jobindex.dk", "jobnet.dk"])
-    if any(not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}",b, re.I) for b in boards):
-        raise ValueError("Pass public local job board domains, not URLs.")
+    boards = list(dict.fromkeys(args.board or default_boards(args.sector)))
+    if any(not valid_scope(b) for b in boards):
+        raise ValueError("Pass public job board domains or domain/path scopes, not full URLs.")
     profile = personalize.load_profile(args.profile)
     if not args.resume.is_file() or args.resume.stat().st_size == 0:
         raise ValueError("The original CV is empty.")
     center = center_for(args)
     try:
-        venues = discovery.find_venues(center, args.radius_km, sector=args.sector)
+        venues = discovery.find_venues(center, args.radius_km, sector=args.sector, country="DK")
         map_status = {"status":"searched","results":len(venues)}
     except RuntimeError as error:
         # Keep independent job-board coverage even if a map provider is temporarily unavailable.
@@ -151,7 +160,7 @@ def run(args):
         lead.update({"commute":travel, "checked_at": research.now(), "status":"discovered"})
         prior = state["applications"].get(venue["id"], {})
         try:
-            sources, coverage = research.research_venue(venue, key=key, boards=boards, locality=args.locality,
+            sources, coverage = research.research_venue(venue, key=key, boards=boards if args.per_employer_board_search else [], locality=args.locality,
                                                        pages=args.search_pages, max_pages=args.pages_per_venue,
                                                        languages=args.search_term, sector=args.sector)
             lead["coverage"] = coverage
@@ -197,7 +206,7 @@ def run(args):
     ordered = sorted(found, key=ranking)
     for priority, lead in enumerate(ordered, 1):
         lead["priority"] = priority
-    state["last_search"] = {"sector":args.sector, "checked_at": research.now(), "radius_km": args.radius_km, "board_domains": boards,
+    state["last_search"] = {"sector":args.sector, "country":"DK", "checked_at": research.now(), "radius_km": args.radius_km, "board_domains": boards,
                             "mapped_count": mapped_count, "map_status":map_status, "included_count": len(found), "excluded": excluded,
                             "regional_board_coverage": board_coverage, "unresolved_board_leads": unresolved,
                             "source_note": "Coverage limited to accessible mapped venues and configured public search results."}
@@ -231,7 +240,7 @@ def flags(parser, sector):
 def cli(argv=None, sector="hospitality"):
     if sector not in {"hospitality","warehouse"}:
         raise ValueError("Unknown sector")
-    parser = argparse.ArgumentParser(description=f"{sector.title()} Job Agent: search, personalize and export one PDF of applications.")
+    parser = argparse.ArgumentParser(description=f"Denmark {sector.title()} Job Agent: search, personalize and export one PDF of applications.")
     subs = parser.add_subparsers(dest="command", required=True)
     command = subs.add_parser("run", help="Find and research employers, generate one PDF of email drafts and Excel tracker")
     group = command.add_mutually_exclusive_group(required=True)
@@ -242,7 +251,9 @@ def cli(argv=None, sector="hospitality"):
     command.add_argument("--max-minutes", type=float)
     command.add_argument("--travel-mode", action="append", choices=["TRANSIT", "BICYCLE", "WALK", "DRIVE"])
     command.add_argument("--departure", help="Optional RFC3339 transit departure timestamp")
-    command.add_argument("--board", action="append", help="Country-appropriate public job board domain; repeat")
+    command.add_argument("--board", action="append", help="Override default Danish job-platform list; repeat")
+    command.add_argument("--per-employer-board-search", action="store_true",
+                         help="Additionally repeat every platform query for each employer (more API calls)")
     command.add_argument("--search-term", action="append", help="Local-language hiring terms; repeat")
     command.add_argument("--search-pages", type=int, default=1)
     command.add_argument("--pages-per-venue", type=int, default=12)
@@ -258,6 +269,12 @@ def cli(argv=None, sector="hospitality"):
     change.add_argument("--note")
     flags(change, sector)
     change.set_defaults(run=status)
+    list_command = subs.add_parser("sources", help="Print all applicable Danish job-platform routes")
+    def list_sources(_):
+        for name,scope,url,kind,sectors in SOURCES:
+            if sector in sectors:
+                print(f"{name} | {kind} | {scope} | {url}")
+    list_command.set_defaults(run=list_sources)
     args = parser.parse_args(argv)
     try:
         agent.load_settings()
