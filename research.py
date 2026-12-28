@@ -8,7 +8,7 @@ from urllib.parse import urlencode, urlsplit
 
 from discovery import EMAIL, email_priority, get_page, request_json, web_url
 
-PAGE_LINK = re.compile(r"contact|kontakt|career|karriere|job|vacanc|ledige|ansøg|about|om-os|menu|event|selskab|catering|restaurant", re.I)
+PAGE_LINK = re.compile(r"contact|kontakt|career|karriere|job|vacanc|ledige|ansøg|about|om-os|menu|event|selskab|catering|restaurant|warehouse|lager|logistik|logistics|fulfil|distribution|vikar|recruit", re.I)
 
 
 def now():
@@ -73,7 +73,7 @@ def clean_text(page):
     return " ".join(" ".join(page.text).split())[:16000]
 
 
-def research_venue(venue, *, key, boards, locality, pages=1, max_pages=12, languages=None):
+def research_venue(venue, *, key, boards, locality, pages=1, max_pages=12, languages=None, sector="hospitality"):
     """Collect pages and trace coverage, not just model-generated claims."""
     sources, problems, links, candidates = [], [], [], []
     visited = set()
@@ -93,7 +93,7 @@ def research_venue(venue, *, key, boards, locality, pages=1, max_pages=12, langu
         return final_url, page
 
     if venue.get("board_url"):
-        add(venue["board_url"], "job_board")
+        add(venue["board_url"], venue.get("source_kind", "job_board"))
     if home:
         result = add(home, "mapped_official_candidate")
         if result:
@@ -109,7 +109,8 @@ def research_venue(venue, *, key, boards, locality, pages=1, max_pages=12, langu
     place = venue.get("address") or locality
     query = f'"{venue["name"]}" {place}'
     for domain in [None, *boards]:
-        terms = "(" + " OR ".join(f'"{t}"' for t in (languages or ["job", "career", "ledige stillinger"])) + ")"
+        defaults = ["lager", "lagermedarbejder", "pluk og pak", "vikar", "warehouse", "fulfilment", "stockroom"] if sector == "warehouse" else ["job", "career", "ledige stillinger"]
+        terms = "(" + " OR ".join(f'"{t}"' for t in (languages or defaults)) + ")"
         q = f'{query} {terms} site:{domain}' if domain else f'{query} official website contact'
         try:
             rows = search_web(q, key, pages)
@@ -127,7 +128,14 @@ def research_venue(venue, *, key, boards, locality, pages=1, max_pages=12, langu
     for url in links[:max(1, max_pages // 2)]:
         add(url, "official_link_candidate")
     for url, kind in sorted(candidates, key=lambda pair: pair[1] != "job_board"):
-        add(url, kind)
+        result = add(url, kind)
+        if result and kind == "search_candidate":
+            base, page = result
+            for href in page.links:
+                linked = web_url(href, base)
+                if (linked and urlsplit(linked).netloc.casefold() == urlsplit(base).netloc.casefold()
+                        and PAGE_LINK.search(urlsplit(linked).path)):
+                    add(linked, "search_candidate")
     if len(visited) >= max_pages:
         problems.append({"status": "page_limit", "reason": "Increase --pages-per-venue to inspect additional results."})
     return sources, problems
@@ -157,11 +165,12 @@ def verified_contacts(venue, sources, research=None):
     return sorted(contacts.values(), key=lambda c: (c["kind"] != "advertised_application", email_priority(c["email"]), c["kind"] == "map_tag"))
 
 
-def regional_board_pages(locality, boards, key, pages, terms):
+def regional_board_pages(locality, boards, key, pages, terms, sector="hospitality"):
     """Independent board coverage can identify an employer missing from the map."""
     sources, coverage, seen = [], [], set()
     for domain in boards:
-        keywords = "(" + " OR ".join(f'"{t}"' for t in (terms or ["restaurant", "hotel", "catering", "tjener", "job"])) + ")"
+        defaults = ["lager", "lagermedarbejder", "lagerassistent", "pluk og pak", "vikar", "warehouse assistant", "fulfilment", "stockroom"] if sector == "warehouse" else ["restaurant", "hotel", "catering", "tjener", "job"]
+        keywords = "(" + " OR ".join(f'"{t}"' for t in (terms or defaults)) + ")"
         q = f"site:{domain} {locality} {keywords}"
         try:
             rows = search_web(q, key, pages)
@@ -182,4 +191,25 @@ def regional_board_pages(locality, boards, key, pages, terms):
                                 "kind": "job_board", "text": clean_text(page), "checked_at": now()})
             else:
                 coverage.append({"url": url, "status": "unavailable"})
+    if sector == "warehouse":
+        # Independent employer-site search also covers online retailers and distribution
+        # operations that may lack a map listing or an advertised vacancy.
+        q = f'{locality} ("lager" OR "webshop lager" OR "distributionscenter" OR "warehouse" OR "fulfilment")'
+        try:
+            rows = search_web(q,key,pages)
+            coverage.append({"query":q,"status":"searched","results":len(rows)})
+            for row in rows:
+                url = row["url"]
+                if url in seen:
+                    continue
+                seen.add(url)
+                result = get_page(url)
+                if result:
+                    final_url,page = result
+                    sources.append({"id":f"B{len(sources)+1}","url":final_url,
+                                    "kind":"search_candidate","text":clean_text(page),"checked_at":now()})
+                else:
+                    coverage.append({"url":url,"status":"unavailable"})
+        except RuntimeError as error:
+            coverage.append({"query":q,"status":"failed","reason":str(error)})
     return sources, coverage

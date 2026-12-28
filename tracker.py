@@ -46,27 +46,32 @@ def export(path, state):
     wb.remove(wb.active)
     apps = list(state["applications"].values())
     sheet(wb, "Applications",
-          ["ID", "Priority", "Employer", "Category", "Address", "Distance km", "Commute minutes",
-           "Commute status", "Vacancy status", "Role", "Preference", "Vacancy URL", "Deadline", "Recipient",
-           "Contact source", "Website", "Draft path", "Gmail draft ID", "Application status",
+          ["ID", "Priority", "Employer", "Category", "Worksite type", "Address", "Distance km", "Commute minutes",
+           "Commute status", "Vacancy status", "Role", "Preference", "Relevance", "Job type", "Shifts", "Vacancy URL", "Deadline", "Recipient",
+           "Contact source", "Website", "Draft number (PDF)", "Application status",
            "Checked at", "Notes"],
-          [[a["id"], a.get("priority"), a["name"], a.get("category"), a.get("address"), a.get("km"),
+          [[a["id"], a.get("priority"), a["name"], a.get("category"), a.get("worksite_type"), a.get("address"), a.get("km"),
             ", ".join(f"{k}: {v:.1f}" if v is not None else f"{k}: unknown"
                       for k,v in a.get("commute", {}).get("minutes", {}).items()),
             a.get("commute", {}).get("status"), a.get("research",{}).get("vacancy_status"),
             a.get("research",{}).get("role"), a.get("research",{}).get("preference"),
+            a.get("research",{}).get("relevance"), str(a.get("research",{}).get("job_type") or ""), str(a.get("research",{}).get("shifts") or ""),
             (a.get("research",{}).get("vacancy") or {}).get("url"),
             (a.get("research",{}).get("vacancy") or {}).get("deadline"), a.get("email"),
-            a.get("email_source"), a.get("website"), a.get("draft_path"), a.get("gmail_id"),
-            a.get("status"), a.get("checked_at"), a.get("notes")] for a in sorted(apps,key=lambda a: a.get("priority", 999999))])
+            a.get("email_source"), a.get("website"), a.get("draft_number"),
+            a.get("status"), a.get("checked_at"), a.get("notes")] for a in sorted(apps,key=lambda a: a.get("priority") or 999999)])
     sheet(wb, "Evidence", ["ID","Employer","Evidence ID","Source","Fact","Exact quote"],
           [[a["id"],a["name"],f["id"],f.get("url"),f.get("fact"),f.get("quote")]
            for a in apps for f in a.get("research",{}).get("facts",[])])
+    sheet(wb, "Job requirements", ["ID","Employer","Source","Requirement","Exact quote"],
+          [[a["id"],a["name"],f.get("url"),str(f.get("fact") or ""),f.get("quote")]
+           for a in apps for f in a.get("research",{}).get("requirements",[])])
     sheet(wb, "Coverage", ["ID","Employer","Source or search","Status","Details"],
           [[a["id"],a["name"],p.get("url") or p.get("query"),p.get("status"),p.get("reason") or str(p.get("results",""))]
            for a in apps for p in a.get("coverage",[])])
     latest = state.get("last_search", {})
     sheet(wb, "Regional board search", ["Source or query", "Status", "Details"],
+          [["OpenStreetMap / Overpass", latest.get("map_status",{}).get("status"), latest.get("map_status",{}).get("reason") or str(latest.get("map_status",{}).get("results",""))]] +
           [[p.get("query") or p.get("url"), p.get("status"), p.get("reason") or str(p.get("results", ""))]
            for p in latest.get("regional_board_coverage", [])])
     sheet(wb, "Unresolved board leads", ["Employer", "Public workplace address", "Source", "Reason"],

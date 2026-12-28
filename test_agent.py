@@ -1,4 +1,3 @@
-import base64
 import io
 import json
 import math
@@ -72,19 +71,9 @@ class HospitalityAgentTests(unittest.TestCase):
             attachment, = message.iter_attachments()
             self.assertEqual(attachment.get_payload(decode=True), cv.read_bytes())
 
-    def test_gmail_uses_only_draft_endpoint(self):
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as work:
-            path = Path(work) / "reviewed.eml"
-            path.write_bytes(agent.email_draft("jobs@fixture.test", "Application", "Hello.", b"CV", "CV.pdf"))
-            with patch.dict(os.environ, {"GMAIL_ACCESS_TOKEN": "fixture"}), \
-                 patch("agent.request_json", return_value={"id": "draft-id"}) as request, \
-                 redirect_stdout(io.StringIO()):
-                self.assertEqual(agent.main(["gmail-draft", str(path)]), 0)
-            self.assertEqual(request.call_args.args[0], "https://gmail.googleapis.com/gmail/v1/users/me/drafts")
-            sent = base64.urlsafe_b64decode(json.loads(request.call_args.kwargs["data"])["message"]["raw"])
-            message = BytesParser(policy=policy.default).parsebytes(sent)
-            self.assertIsNone(message["X-Unsent"])
-            self.assertEqual(message["To"], "jobs@fixture.test")
+    def test_no_direct_gmail_command(self):
+        with self.assertRaises(SystemExit):
+            agent.main(["gmail-draft", "dummy.eml"])
 
 
 if __name__ == "__main__":

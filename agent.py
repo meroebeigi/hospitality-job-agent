@@ -1,7 +1,6 @@
 """Find hospitality venues and prepare unsent applications."""
 
 import argparse
-import base64
 import json
 import math
 import mimetypes
@@ -12,7 +11,6 @@ import sys
 import tempfile
 from email import policy
 from email.message import EmailMessage
-from email.parser import BytesParser
 from pathlib import Path
 
 from discovery import EMAIL, find_contact, find_venues, geocode, request_json, valid_point
@@ -30,7 +28,7 @@ def load_settings():
         return
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         key, separator, value = line.strip().partition("=")
-        if separator and key in {"GEOAPIFY_API_KEY", "OVERPASS_URL", "GMAIL_ACCESS_TOKEN", "BRAVE_SEARCH_API_KEY", "GOOGLE_ROUTES_API_KEY", "AI_API_KEY", "AI_MODEL", "AI_CHAT_URL"}:
+        if separator and key in {"GEOAPIFY_API_KEY", "OVERPASS_URL", "BRAVE_SEARCH_API_KEY", "GOOGLE_ROUTES_API_KEY", "AI_API_KEY", "AI_MODEL", "AI_CHAT_URL"}:
             os.environ.setdefault(key, value.strip().strip("'\""))
 
 
@@ -136,28 +134,6 @@ def search(args):
     return folder
 
 
-def gmail_draft(args):
-    token = os.environ.get("GMAIL_ACCESS_TOKEN")
-    if not token:
-        raise ValueError("Set GMAIL_ACCESS_TOKEN before uploading a reviewed draft.")
-    message = BytesParser(policy=policy.SMTP).parsebytes(args.file.read_bytes())
-    recipients = message.get_all("To", [])
-    if (
-        message.get("X-Unsent") != "1" or len(recipients) != 1 or len(recipients[0].addresses) != 1
-        or not EMAIL.fullmatch(recipients[0].addresses[0].addr_spec) or message.get("Cc") or message.get("Bcc")
-    ):
-        raise ValueError("Choose an unsent draft with a single reviewed recipient.")
-    del message["X-Unsent"]
-    raw = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
-    draft = request_json(
-        "https://gmail.googleapis.com/gmail/v1/users/me/drafts", service="Gmail draft",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        data=json.dumps({"message": {"raw": raw}}).encode(), timeout=30,
-    )
-    print(f'Created an unsent Gmail draft: {draft["id"]}')
-    return draft["id"]
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="command")
@@ -174,9 +150,6 @@ def main(argv=None):
     search_parser.add_argument("--role", help="Override the default role for every venue")
     search_parser.add_argument("--out", type=Path, default=Path("output"))
     search_parser.set_defaults(run=search)
-    gmail_parser = commands.add_parser("gmail-draft", help="Create one unsent Gmail draft from a reviewed EML file")
-    gmail_parser.add_argument("file", type=Path)
-    gmail_parser.set_defaults(run=gmail_draft)
     args = parser.parse_args(argv)
     try:
         load_settings()

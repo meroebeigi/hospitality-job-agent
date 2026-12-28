@@ -67,7 +67,7 @@ def web_url(value, base=""):
     return None
 
 
-def find_venues(center, radius):
+def find_venues(center, radius, sector="hospitality"):
     around = f'(around:{math.ceil(radius * 1000)},{center["lat"]},{center["lon"]})'
     query = (
         '[out:json][timeout:40];('
@@ -78,6 +78,17 @@ def find_venues(center, radius):
         f'nwr["office"="catering"]{around};'
         f'nwr["leisure"~"^(event_venue)$"]{around};);out center;'
     )
+    if sector == "warehouse":
+        query = (
+            '[out:json][timeout:40];('
+            f'nwr["building"="warehouse"]{around};'
+            f'nwr["industrial"~"^(warehouse|logistics|distribution|distribution_centre|storage)$"]{around};'
+            f'nwr["office"~"^(employment_agency|logistics)$"]{around};'
+            f'nwr["shop"~"^(wholesale|trade|department_store|supermarket|furniture|hardware|building_materials|variety_store)$"]{around};'
+            f'nwr["company"~"^(logistics|warehousing)$"]{around};);out center;'
+        )
+    elif sector != "hospitality":
+        raise ValueError("Unknown discovery sector.")
     url = os.environ.get("OVERPASS_URL") or "https://overpass-api.de/api/interpreter"
     data = request_json(
         url, service="Overpass venue search", data=urlencode({"data": query}).encode(),
@@ -105,8 +116,20 @@ def find_venues(center, radius):
             " ".join(filter(None, [tags.get("addr:postcode"), tags.get("addr:city")])),
         )))
         map_query = urlencode({"api": 1, "query": f"{name} {address} {lat},{lon}"})
+        category = next((tags[k] for k in ("amenity", "shop", "tourism", "craft", "office", "leisure", "industrial", "company", "building") if k in tags), sector)
+        worksite_type = "venue"
+        if sector == "warehouse":
+            if tags.get("office") == "employment_agency":
+                worksite_type = "staffing_agency_office"
+            elif tags.get("building") == "warehouse" or tags.get("industrial") in {"warehouse","logistics","distribution","distribution_centre","storage"}:
+                worksite_type = "warehouse_candidate"
+                category = tags.get("industrial") or "warehouse"
+            elif tags.get("shop"):
+                worksite_type = "retail_stockroom_candidate"
+            else:
+                worksite_type = "logistics_office_candidate"
         venues.append({
-            "id": f"{kind}-{identity}", "name": name, "category": next((tags[k] for k in ("amenity", "shop", "tourism", "craft", "office", "leisure") if k in tags), "hospitality"),
+            "id": f"{kind}-{identity}", "name": name, "category": category, "worksite_type": worksite_type,
             "lat": lat, "lon": lon, "cuisine": tags.get("cuisine"),
             "address": address, "km": km, "website": web_url(tags.get("contact:website") or tags.get("website")),
             "map": f"https://www.openstreetmap.org/{kind}/{identity}",

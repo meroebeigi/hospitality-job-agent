@@ -21,21 +21,15 @@ The search creates a new directory under `output/`. Open `leads.json` for the ve
 
 The agent prefers recruitment addresses, then general business inboxes. Review the source and recipient before using a draft, especially for chains. A draft with no public address has a blank recipient. Drafts are in English and quote up to two relevant lines from the CV when available. Applications ask about openings speculatively.
 
-### Optional Gmail drafts
+### Manual use only
 
-For a Gmail mailbox draft, use a Gmail API OAuth access token with the `https://www.googleapis.com/auth/gmail.compose` scope. Set `GMAIL_ACCESS_TOKEN` in your local `.env` and upload one reviewed draft at a time.
-
-```powershell
-python agent.py gmail-draft output/search-EXAMPLE/node-12345.eml
-```
-
-The command only creates drafts. Each successful call creates a new Gmail draft. See [Gmail's draft API guide](https://developers.google.com/workspace/gmail/api/guides/drafts) for API details.
+Review the local EML files. No Gmail integration or automated sending is available. If you prefer a single PDF of all personalized drafts, use the newer agent documented in [README.md](README.md).
 
 ## Coverage and data
 
 - Venue coverage depends on OpenStreetMap listings and tags. Kiosks may need a manual check to confirm they sell food. The search does not verify vacancies or guarantee a complete list of businesses.
 - Emails come from venue websites and OpenStreetMap contact tags. The Google Maps link is for manual lookup.
-- Geoapify receives the address for geocoding. Overpass receives the search coordinates. Resume text is processed locally. Gmail receives the draft and CV only when you run the optional Gmail command.
+- Geoapify receives the address for geocoding. Overpass receives the search coordinates. Resume text is processed locally. The legacy command creates local files only.
 - Keep real CVs in `private/`, credentials in `.env`, and draft output in `output/`. These paths are ignored by Git.
 
 Venue data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API). Address geocoding by [Geoapify](https://apidocs.geoapify.com/docs/geocoding/forward-geocoding/).

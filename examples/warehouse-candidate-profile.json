@@ -1,0 +1,25 @@
+{
+  "name": "Your name",
+  "preferred_roles": ["warehouse assistant", "lagermedarbejder", "pluk og pak", "vikar"],
+  "availability": ["Replace with actual weekdays, hours and shifts"],
+  "evidence": [
+    {
+      "id": "CV1",
+      "fact": "Replace with a verified job responsibility demonstrating reliability, organization or working accurately under pressure.",
+      "source": "CV: employer, position and dates",
+      "confirmed": false
+    },
+    {
+      "id": "EX1",
+      "fact": "Replace with an actual example of handling stock, orders, equipment, busy shifts or teamwork. Do not invent warehouse experience.",
+      "source": "Your own confirmed experience",
+      "confirmed": false
+    },
+    {
+      "id": "MOT1",
+      "fact": "Replace with a genuine reason you want practical warehouse, stockroom or temporary work.",
+      "source": "Your own confirmed motivation",
+      "confirmed": false
+    }
+  ]
+}

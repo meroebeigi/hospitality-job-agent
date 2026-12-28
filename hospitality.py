@@ -1,4 +1,4 @@
-"""Version 2: configurable search, evidence-based personalization, draft-only Gmail."""
+"""Configurable search, evidence-based personalization, PDF and Excel review."""
 import argparse
 import hashlib
 import json
@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 import agent
+import pdf_drafts
 import discovery
 import personalize
 import research
@@ -20,7 +21,7 @@ def ranking(a):
     p = a.get("research", {})
     return (priority.get(p.get("vacancy_status"), 5),
             {"preferred": 0, "relevant": 1, "unknown": 2}.get(p.get("preference"), 2),
-            a.get("commute", {}).get("status") == "unknown", a.get("km", 9999))
+            a.get("commute", {}).get("status") in {"unknown","agency_worksite_unknown"}, a.get("km") if a.get("km") is not None else 9999)
 
 
 def center_for(args):
@@ -40,26 +41,34 @@ def center_for(args):
 
 def merge_regional_boards(venues, center, args, key, boards):
     sources, coverage = research.regional_board_pages(args.locality, boards, key,
-                                                      args.search_pages, args.search_term)
+                                                      args.search_pages, args.search_term, sector=args.sector)
     unresolved = []
     geo_key = os.environ.get("GEOAPIFY_API_KEY")
     def norm(text):
         return " ".join(re.findall(r"\w+", (text or "").casefold()))
     for source in sources:
         try:
-            candidates = personalize.extract_board_employers(source, args.locality)
+            candidates = personalize.extract_board_employers(source, args.locality, sector=args.sector)
         except (RuntimeError, ValueError, TypeError) as error:
             coverage.append({"url": source["url"], "status": "extraction_failed", "reason": str(error)})
             continue
         for item in candidates:
-            exact = [v for v in venues if norm(v["name"]) == norm(item["name"])]
+            exact = [v for v in venues if norm(v["name"]) == norm(item["name"])
+                     and not (args.sector == "warehouse" and v.get("worksite_type") == "staffing_agency_office")]
             if item.get("address"):
                 direct = [v for v in exact if norm(v.get("address")) == norm(item["address"])]
                 if len(direct) == 1:
                     direct[0]["board_url"] = item["board_url"]
+                    direct[0]["source_kind"] = item.get("source_kind","job_board")
                     continue
             if not (item.get("address") and geo_key):
                 unresolved.append(item | {"reason":"No verified worksite coordinates; manual review."})
+                if args.sector == "warehouse" and item.get("locality_quote") and item.get("source_kind") == "job_board":
+                    ident = "regional-" + hashlib.sha256((norm(item["name"])+"|"+item["board_url"]).encode()).hexdigest()[:16]
+                    if not any(v["id"] == ident for v in venues):
+                        venues.append(item | {"id":ident,"km":None,"website":None,
+                                              "map":item["board_url"],"mappedEmails":"",
+                                              "worksite_type":"regional_placement"})
                 continue
             try:
                 point = discovery.geocode(item["address"], geo_key)
@@ -79,12 +88,15 @@ def merge_regional_boards(venues, center, args, key, boards):
             nearby = [v for v in exact if discovery.distance_km(point, v["lat"], v["lon"]) < 0.2]
             if len(nearby) == 1:
                 nearby[0]["board_url"] = item["board_url"]
+                nearby[0]["source_kind"] = item.get("source_kind","job_board")
                 continue
             ident = "board-" + hashlib.sha256((norm(item["name"]) + "|" + norm(item["address"])).encode()).hexdigest()[:16]
             if any(v["id"] == ident for v in venues):
                 continue
             venues.append(item | {"id":ident, "lat":point["lat"], "lon":point["lon"], "km":km,
-                                   "website":None, "map":item["board_url"], "mappedEmails":""})
+                                   "website":None, "map":item["board_url"], "mappedEmails":"",
+                                   "worksite_type":("staffing_agency_placement" if item["category"] == "staffing_agency_placement"
+                                                    else "board_worksite") if args.sector == "warehouse" else "venue"})
     return coverage, unresolved
 
 
@@ -104,22 +116,34 @@ def run(args):
         raise ValueError("Set GOOGLE_ROUTES_API_KEY and a positive commute limit.")
     if args.travel_mode and args.max_minutes is None:
         raise ValueError("Specify --max-minutes with --travel-mode.")
-    boards = args.board or ["jobindex.dk", "jobnet.dk"]
+    boards = args.board or (["jobindex.dk", "jobnet.dk", "jks.dk", "moment.dk", "randstad.dk", "temply.com"] if args.sector == "warehouse" else ["jobindex.dk", "jobnet.dk"])
     if any(not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}",b, re.I) for b in boards):
         raise ValueError("Pass public local job board domains, not URLs.")
     profile = personalize.load_profile(args.profile)
-    cv = args.resume.read_bytes()
-    if not cv:
+    if not args.resume.is_file() or args.resume.stat().st_size == 0:
         raise ValueError("The original CV is empty.")
     center = center_for(args)
-    venues = discovery.find_venues(center, args.radius_km)
+    try:
+        venues = discovery.find_venues(center, args.radius_km, sector=args.sector)
+        map_status = {"status":"searched","results":len(venues)}
+    except RuntimeError as error:
+        # Keep independent job-board coverage even if a map provider is temporarily unavailable.
+        venues = []
+        map_status = {"status":"failed","reason":str(error)}
+        print("Map coverage incomplete; continuing with independent public sources.", flush=True)
     mapped_count = len(venues)
     board_coverage, unresolved = merge_regional_boards(venues, center, args, key, boards)
     state = tracker.load(args.state)
-    args.out.mkdir(parents=True, exist_ok=True)
+    for old in state["applications"].values():
+        old.pop("draft_number", None)
+        old.pop("priority", None)
     found, excluded = [], []
     for venue in venues:
-        travel = research.commute(center, venue, modes, args.max_minutes, route_key, args.departure)
+        if args.sector == "warehouse" and venue.get("worksite_type") in {"staffing_agency_office","regional_placement"}:
+            travel = {"minutes":{}, "status":"agency_worksite_unknown", "errors":[],
+                      "note":"Exact placement/worksite and commute are unconfirmed."}
+        else:
+            travel = research.commute(center, venue, modes, args.max_minutes, route_key, args.departure)
         if travel["status"] == "outside":
             excluded.append({"id": venue["id"], "name": venue["name"], "commute": travel})
             continue
@@ -129,10 +153,10 @@ def run(args):
         try:
             sources, coverage = research.research_venue(venue, key=key, boards=boards, locality=args.locality,
                                                        pages=args.search_pages, max_pages=args.pages_per_venue,
-                                                       languages=args.search_term)
+                                                       languages=args.search_term, sector=args.sector)
             lead["coverage"] = coverage
             lead["source_urls"] = [s["url"] for s in sources]
-            assessment = personalize.extract_research(venue, sources, profile)
+            assessment = personalize.extract_research(venue, sources, profile, sector=args.sector)
             lead["research"] = assessment
             contacts = research.verified_contacts(venue, sources, assessment)
             lead["contacts"] = contacts
@@ -144,20 +168,25 @@ def run(args):
                 lead["email_source"] = vacancy.get("url")
             if prior.get("status") in {"gmail_drafted", "uploading", "applied", "replied", "interview", "closed"}:
                 # A rerun refreshes discovery, never overwrites an existing application record.
-                for field in ("status", "gmail_id", "draft_path", "letter", "notes"):
+                for field in ("status", "letter", "notes"):
                     if field in prior:
                         lead[field] = prior[field]
             else:
-                letter = personalize.write_letter(venue, assessment, profile, args.language)
-                path = args.out / (venue["id"] + ".eml")
-                path.write_bytes(agent.email_draft(lead["email"], letter["subject"], letter["body"], cv, args.resume.name))
-                lead.update({"draft_path": str(path.resolve()), "letter": letter, "status": "needs_review"})
+                if args.sector == "warehouse" and assessment.get("relevance") == "unrelated" and assessment.get("facts"):
+                    lead["status"] = "not_relevant"
+                    lead["notes"] = "Public evidence suggests no relevant warehouse/stockroom activity; review if needed."
+                    found.append(lead)
+                    state["applications"][lead["id"]] = lead
+                    tracker.save(args.state, state)
+                    continue
+                letter = personalize.write_letter(venue, assessment, profile, args.language, sector=args.sector)
+                lead.update({"attachment_filename":args.resume.name, "letter": letter, "status": "needs_review"})
         except (RuntimeError, ValueError, KeyError, TypeError) as error:
             lead["status"] = "needs_research_or_writing"
             lead["notes"] = str(error)
             if prior.get("status") in {"gmail_drafted", "uploading", "applied", "replied", "interview", "closed"}:
                 lead["status"] = prior["status"]
-                for k in ("gmail_id", "draft_path", "letter"):
+                for k in ("letter",):
                     if k in prior:
                         lead[k] = prior[k]
         found.append(lead)
@@ -165,50 +194,20 @@ def run(args):
         tracker.save(args.state, state)
         print(f'{lead["name"]}: {lead["status"]}', flush=True)
 
-    for priority, lead in enumerate(sorted(found, key=ranking), 1):
+    ordered = sorted(found, key=ranking)
+    for priority, lead in enumerate(ordered, 1):
         lead["priority"] = priority
-    state["last_search"] = {"checked_at": research.now(), "radius_km": args.radius_km, "board_domains": boards,
-                            "mapped_count": mapped_count, "included_count": len(found), "excluded": excluded,
+    state["last_search"] = {"sector":args.sector, "checked_at": research.now(), "radius_km": args.radius_km, "board_domains": boards,
+                            "mapped_count": mapped_count, "map_status":map_status, "included_count": len(found), "excluded": excluded,
                             "regional_board_coverage": board_coverage, "unresolved_board_leads": unresolved,
                             "source_note": "Coverage limited to accessible mapped venues and configured public search results."}
+    draft_count = sum(a.get("status") == "needs_review" and isinstance(a.get("letter"), dict) for a in ordered)
+    written = pdf_drafts.export(args.pdf, ordered, args.sector, state["last_search"]["checked_at"], len(ordered)-draft_count)
+    state["last_search"]["pdf"] = str(args.pdf.resolve())
+    state["last_search"]["draft_count"] = written
     tracker.save(args.state, state)
     tracker.export(args.excel, state)
-    print(f"Tracked {len(found)} venues; {len(excluded)} outside commute. Excel: {args.excel}")
-
-
-def gmail(args):
-    state = tracker.load(args.state)
-    confirmed = args.approve or ([i for i,a in state["applications"].items() if a.get("status") == "needs_review" and a.get("email") and a.get("draft_path")] if args.approve_all_reviewed else [])
-    if not confirmed:
-        raise ValueError("Specify reviewed IDs with --approve; no emails are sent.")
-    if len(set(confirmed)) != len(confirmed):
-        raise ValueError("Repeated approval IDs.")
-    if not os.environ.get("GMAIL_ACCESS_TOKEN"):
-        raise ValueError("Set GMAIL_ACCESS_TOKEN before creating drafts.")
-    applications = state["applications"]
-    for identity in confirmed:
-        if identity not in applications or applications[identity].get("status") != "needs_review":
-            raise ValueError(f"{identity}: is not a new local draft needing approval. Existing drafts are not duplicated.")
-    for identity in confirmed:
-        item = applications[identity]
-        if not item.get("email") or not item.get("draft_path"):
-            raise ValueError(f"{identity}: no public recipient/draft; review or use employer's application portal.")
-        path = Path(item["draft_path"])
-        if not path.is_file():
-            raise ValueError(f"{identity}: local draft missing.")
-        # Persist an uncertain state before making the request. Do not retry blindly
-        # after a timeout: Gmail may already have created a draft.
-        item["status"] = "uploading"
-        tracker.save(args.state, state)
-        try:
-            draft_id = agent.gmail_draft(argparse.Namespace(file=path))
-        except (RuntimeError, OSError, ValueError):
-            tracker.export(args.excel, state)
-            raise
-        item["gmail_id"] = draft_id
-        item["status"] = "gmail_drafted"
-        tracker.save(args.state, state)
-        tracker.export(args.excel, state)
+    print(f"Tracked {len(found)} employers; {len(excluded)} outside commute. PDF: {args.pdf} ({written} drafts); Excel: {args.excel}")
 
 
 def status(args):
@@ -223,15 +222,18 @@ def status(args):
     tracker.export(args.excel,state)
 
 
-def flags(parser):
-    parser.add_argument("--state", type=Path, default=Path("output/applications.json"))
-    parser.add_argument("--excel", type=Path, default=Path("output/application-tracker.xlsx"))
+def flags(parser, sector):
+    folder = Path("output/warehouse" if sector == "warehouse" else "output")
+    parser.add_argument("--state", type=Path, default=folder / "applications.json")
+    parser.add_argument("--excel", type=Path, default=folder / "application-tracker.xlsx")
 
 
-def cli(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def cli(argv=None, sector="hospitality"):
+    if sector not in {"hospitality","warehouse"}:
+        raise ValueError("Unknown sector")
+    parser = argparse.ArgumentParser(description=f"{sector.title()} Job Agent: search, personalize and export one PDF of applications.")
     subs = parser.add_subparsers(dest="command", required=True)
-    command = subs.add_parser("run", help="Find and research venues, generate local review drafts and Excel")
+    command = subs.add_parser("run", help="Find and research employers, generate one PDF of email drafts and Excel tracker")
     group = command.add_mutually_exclusive_group(required=True)
     group.add_argument("--address")
     group.add_argument("--coordinates")
@@ -247,20 +249,14 @@ def cli(argv=None):
     command.add_argument("--profile", type=Path, required=True)
     command.add_argument("--resume", type=Path, required=True)
     command.add_argument("--language", default="English")
-    command.add_argument("--out", type=Path, default=Path("output/drafts"))
-    flags(command)
-    command.set_defaults(run=run)
-    upload = subs.add_parser("gmail-drafts", help="Create only selected, reviewed Gmail drafts")
-    approval = upload.add_mutually_exclusive_group(required=True)
-    approval.add_argument("--approve", action="append", help="Reviewed ID; repeat for each")
-    approval.add_argument("--approve-all-reviewed", action="store_true", help="Confirm every currently eligible local draft was reviewed")
-    flags(upload)
-    upload.set_defaults(run=gmail)
+    command.add_argument("--pdf", type=Path, default=Path("output/warehouse/email-drafts.pdf" if sector == "warehouse" else "output/email-drafts.pdf"))
+    flags(command, sector)
+    command.set_defaults(run=run, sector=sector)
     change = subs.add_parser("status", help="Record a manually observed status or outcome")
     change.add_argument("--id", required=True)
-    change.add_argument("--status", required=True, choices=["needs_review", "gmail_drafted", "applied", "replied", "interview", "closed"])
+    change.add_argument("--status", required=True, choices=["needs_review", "applied", "replied", "interview", "closed"])
     change.add_argument("--note")
-    flags(change)
+    flags(change, sector)
     change.set_defaults(run=status)
     args = parser.parse_args(argv)
     try:

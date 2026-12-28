@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from openpyxl import load_workbook
+from pypdf import PdfReader
 import agent
 import discovery
 import hospitality
@@ -137,35 +138,35 @@ class V2Tests(unittest.TestCase):
             leads=personalize.extract_board_employers(SOURCE,"Test City")
         self.assertIsNone(leads[0]["address"])
 
-    def test_complete_run_and_gmail_draft_only(self):
+    def test_complete_run_writes_one_pdf_and_tracker(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
             root=Path(temp)
             p=root/"profile.json";p.write_text(json.dumps(PROFILE))
             cv=root/"CV.pdf";cv.write_bytes(b"fixture original CV")
-            state=root/"state.json"; excel=root/"tracker.xlsx"; output=root/"drafts"
+            state=root/"state.json"; excel=root/"tracker.xlsx"; output=root/"emails.pdf"
             args=["run","--coordinates","55,12","--locality","Test City","--profile",str(p),
-                  "--resume",str(cv),"--state",str(state),"--excel",str(excel),"--out",str(output)]
-            with patch.dict(os.environ,{"BRAVE_SEARCH_API_KEY":"fixture","AI_API_KEY":"fixture","AI_MODEL":"fixture","GMAIL_ACCESS_TOKEN":"fixture"}), \
+                  "--resume",str(cv),"--state",str(state),"--excel",str(excel),"--pdf",str(output)]
+            with patch.dict(os.environ,{"BRAVE_SEARCH_API_KEY":"fixture","AI_API_KEY":"fixture","AI_MODEL":"fixture"}), \
                  patch("discovery.find_venues",return_value=[VENUE]),patch("research.regional_board_pages",return_value=([],[])), \
                  patch("research.research_venue",return_value=([SOURCE],[])),patch("personalize.call_ai",side_effect=[RESULT,LETTER]),redirect_stdout(io.StringIO()):
                 self.assertEqual(hospitality.cli(args),0)
-                data=tracker.load(state)
-                self.assertEqual(data["applications"][VENUE["id"]]["status"],"needs_review")
-                msg=BytesParser(policy=policy.default).parsebytes((output/"node-123.eml").read_bytes())
-                self.assertEqual(msg["X-Unsent"],"1")
-                self.assertEqual(next(msg.iter_attachments()).get_payload(decode=True),cv.read_bytes())
-                self.assertIn("Sushi",msg.get_body().get_content())
-                with patch("agent.request_json",return_value={"id":"gmail-draft-id"}) as request:
-                    self.assertEqual(hospitality.cli(["gmail-drafts","--approve","node-123","--state",str(state),"--excel",str(excel)]),0)
-                    self.assertEqual(request.call_args.args[0],"https://gmail.googleapis.com/gmail/v1/users/me/drafts")
-                    with self.assertRaises(SystemExit):
-                        hospitality.cli(["gmail-drafts","--approve","node-123","--state",str(state),"--excel",str(excel)])
-                    self.assertEqual(request.call_count,1)
+            data=tracker.load(state)
+            self.assertEqual(data["applications"][VENUE["id"]]["status"],"needs_review")
+            self.assertEqual(data["applications"][VENUE["id"]]["draft_number"],1)
+            reader=PdfReader(output)
+            text=" ".join(page.extract_text() for page in reader.pages)
+            self.assertIn("Fixture Sushi",text)
+            self.assertIn("jobs@fixture.test",text)
+            self.assertIn("Manual attachment: CV.pdf",text)
+            self.assertIn("Fixture Candidate",text)
+            self.assertFalse(list(root.glob("*.eml")))
+            self.assertEqual(cv.read_bytes(),b"fixture original CV")
             book=load_workbook(excel)
             self.assertIn("Evidence",book.sheetnames)
             self.assertIn("Unresolved board leads",book.sheetnames)
-            self.assertEqual(tracker.load(state)["applications"][VENUE["id"]]["gmail_id"],"gmail-draft-id")
             book.close()
+            with self.assertRaises(SystemExit):
+                hospitality.cli(["gmail-drafts"])
 
 
 if __name__=="__main__":
