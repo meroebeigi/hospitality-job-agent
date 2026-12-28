@@ -1,6 +1,6 @@
 # Danish job platforms
 
-Checked 28 December 2026. **33 distinct public search routes** in the shared registry: 30 for hospitality and 28 for warehouse. Some routes belong to the same underlying service (Jobnet / Workindenmark). Each default search attempts every applicable route in Danish and English. Platforms may share syndicated jobs; deduplicate employers and branches rather than counting repeated ads.
+Checked 28 December 2026. **35 distinct public search routes** in the shared registry: 32 for hospitality and 30 for warehouse. Some routes belong to the same underlying service (Jobnet / Workindenmark). Each default search attempts every applicable route in Danish and English. Platforms may share syndicated jobs; deduplicate employers and branches rather than counting repeated ads.
 
 The URLs below identify public source routes, not guaranteed vacancies. Indexed public listing text must actually be retrievable and relevant; inaccessible, blocked, empty and capped searches are reported. Do not log in, bypass restrictions, register profiles or submit applications automatically. Job platforms that specialize in other sectors are low-yield secondary sources, but included for comprehensive coverage.
 
@@ -10,8 +10,10 @@ The URLs below identify public source routes, not guaranteed vacancies. Indexed 
 | [Workindenmark job portal](https://workindenmark.jobnet.dk/) | `workindenmark.jobnet.dk` | public | ✓ | ✓ |
 | [Workindenmark](https://www.workindenmark.dk/getting-started/finding-vacancies-in-denmark/use-our-job-portal) | `workindenmark.dk` | public | ✓ | ✓ |
 | [EURES](https://eures.europa.eu/) | `eures.europa.eu` | public | ✓ | ✓ |
+| [3F Jobportal](https://jobportal.3f.dk/) | `jobportal.3f.dk` | union job portal | ✓ | ✓ |
 | [Jobindex](https://www.jobindex.dk/) | `jobindex.dk` | general | ✓ | ✓ |
 | [Jobdanmark](https://jobdanmark.dk/jobsoeger/find-job) | `jobdanmark.dk` | general | ✓ | ✓ |
+| [DK-Jobs](https://www.dk-jobs.dk/) | `dk-jobs.dk` | secondary | ✓ | ✓ |
 | [Jobsearch.dk](https://www.jobsearch.dk/) | `jobsearch.dk` | aggregator | ✓ | ✓ |
 | [Indeed Denmark](https://dk.indeed.com/) | `dk.indeed.com` | aggregator | ✓ | ✓ |
 | [Jooble Denmark](https://dk.jooble.org/) | `dk.jooble.org` | aggregator | ✓ | ✓ |
@@ -56,5 +58,6 @@ Ofir and Chabber are not treated as active independent job platforms; search Job
 - All searches target Denmark, using Danish and English job terminology, local place names (including common translated aliases), separate queries per applicable platform and a Denmark-restricted map area and geocoding filter. Foreign workplaces are excluded; unknown placement addresses remain unverified.
 - Every source is searched at regional level by default. Per-employer official and general indexed job discovery runs separately. Add `--per-employer-board-search` to repeat every platform query for every employer; this can substantially increase API calls and costs.
 - `--search-pages` sets the number of indexed pages per language per site. The Excel tracker records source, language, query, index results, accessible, unavailable, duplicate and possibly capped results. Zero index results do not prove that no job exists. Public/app-only and portal-only sources may require manual checks.
+- [3F](https://www.3f.dk/find-svar/saadan-hjaelper-vi-dig-med-jobsoegning) has a public job portal plus additional member-only listings; only public indexed results can be accessed by this agent.
 - LinkedIn is restricted to public Jobs URLs, not posts, profiles or social feeds. Searches require no login; if a platform blocks access, report it and do not bypass the block.
 - Run `python hospitality.py sources` or `python warehouse.py sources` to see the effective defaults without using API credits. Repeat `--board domain.example` to override the list for a narrower or custom run. The list is maintainable in `denmark_sources.py`.

@@ -15,7 +15,7 @@ class DenmarkSourcesTests(unittest.TestCase):
         w = denmark_sources.default_boards("warehouse")
         for shared in ("jobindex.dk", "jobnet.dk", "workindenmark.jobnet.dk", "eures.europa.eu",
                        "dk.indeed.com", "dk.jooble.org", "linkedin.com/jobs", "jobdanmark.dk",
-                       "jobsearch.dk", "moment.dk", "temply.com"):
+                       "jobsearch.dk", "dk-jobs.dk", "jobportal.3f.dk", "moment.dk", "temply.com"):
             self.assertIn(shared,h)
             self.assertIn(shared,w)
         for source in ("hospitunity.dk","gastrojob.dk","jomp.dk","peebls.com"):
